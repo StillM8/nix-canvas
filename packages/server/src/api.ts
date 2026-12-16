@@ -36,6 +36,7 @@ import {
   readStorageView,
   readWorkingTree,
 } from '@nixcanvas/adapter';
+import { run } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
 import {
@@ -86,6 +87,23 @@ interface Cached {
  */
 export async function startServer(opts: ServerOptions): Promise<NixCanvasServer> {
   const root = resolve(opts.root);
+
+  // The project root must be reachable from where Nix runs. When the
+  // project lives outside the container's mount, it is not, and every
+  // evaluation would fail with a confusing "chdir" error. This is checked
+  // once, at startup, and reported plainly.
+  const rootCheck = await run('nix', ['path-info', '--all'], {
+    cwd: root,
+    timeoutMs: 30_000,
+    maxBuffer: 1024,
+  });
+  if (!rootCheck.ok && /No such file|chdir/i.test(rootCheck.stderr)) {
+    console.warn(
+      `[nixcanvas] The project root ${root} is not reachable from where Nix ` +
+        'runs. Every evaluation will fail. Point the server at a directory ' +
+        'the Nix environment can see.',
+    );
+  }
   const attribute = opts.attribute ?? 'nixosConfigurations.host';
   const journalPath =
     opts.journalPath ?? resolve(root, '.nixcanvas/journal.sqlite');

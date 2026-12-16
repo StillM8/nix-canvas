@@ -20,6 +20,14 @@ import type {
   ProjectRef,
 } from '@nixcanvas/protocol';
 
+/**
+ * The kind of value an option holds, as the EDITOR understands it.
+ *
+ * The editor's kinds are its own, not Nix's: the editor may only write
+ * what it can write correctly.
+ */
+export type EditKind = 'string' | 'int' | 'bool' | 'list-of-int' | 'list-of-string';
+
 export interface OptionDetail {
   path: AttrPath;
   description: string;

@@ -39,18 +39,27 @@ case "$SELF" in
     COMMAND="$LEGACY_PREFIX/$SELF"
     ;;
 esac
-
 ARGS=()
 for arg in "$@"; do
   ARGS+=("$(translate "$arg")")
 done
 
 # The container's working directory is the translated cwd of the caller.
-# Only host paths need translating; a path that is already inside the
-# container's namespace (/workspace/...) is passed through unchanged.
-CWD="${PWD}"
+#
+# The child process's cwd is a HOST path. If it lies under the project
+# root, it must be translated into the container's mount namespace —
+# unconditionally, because the host path exists even when the container
+# path does not. Checking existence on the HOST would therefore keep a
+# path that the container cannot see.
+#
+# `pwd -P` resolves symlinks, so a linked path still maps onto the mount.
+CWD="$(pwd -P)"
 if [[ "$CWD" == "$PROJECT_ROOT"* ]]; then
   CWD="${CWD/$PROJECT_ROOT/$CONTAINER_ROOT}"
+elif [ ! -d "$CWD" ]; then
+  # The path does not exist on the host either, so it cannot be the
+  # container's cwd either.
+  CWD="$CONTAINER_ROOT"
 fi
 
 exec podman exec \

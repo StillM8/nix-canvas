@@ -14,7 +14,7 @@
  *    relationships in text.
  */
 
-import { api, type ChangePlan, type EditValue } from './api.ts';
+import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
 import type { ModuleNode, OptionValue, PackageRef } from '@nixcanvas/protocol';
 
 type ViewName =
@@ -760,23 +760,28 @@ function render(): void {
     }
 
     case 'options': {
-      const options: Array<[string, string, 'string' | 'int' | 'bool']> = [
+      // The options the editor can write, with the KIND the editor
+      // understands. The kinds are deliberately narrower than Nix's: the
+      // editor may only write what it can write correctly.
+      const options: Array<[string, string, EditKind]> = [
         ['networking.hostName', 'string', 'string'],
         ['time.timeZone', 'string', 'string'],
         ['services.openssh.enable', 'boolean', 'bool'],
-        ['services.openssh.ports', 'list of integer', 'int'],
+        ['services.openssh.ports', 'list of integer', 'list-of-int'],
         ['services.openssh.openFirewall', 'boolean', 'bool'],
         ['services.nginx.enable', 'boolean', 'bool'],
         ['services.printing.enable', 'boolean', 'bool'],
+        ['networking.firewall.allowedTCPPorts', 'list of integer', 'list-of-int'],
+        ['networking.firewall.allowedUDPPorts', 'list of integer', 'list-of-int'],
       ];
       const filtered = options.filter(([p]) => matchesFilter(p));
       if (state.showTable) {
-        const rows = filtered.map(([p, t]) => [
+        const rows = filtered.map(([p, t, kind]) => [
           `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`,
           `<span class="mono dim">${esc(t)}</span>`,
           `<span class="badge" data-tone="muted">evaluated on open</span>`,
           `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
-            t.startsWith('list') ? 'int' : t,
+            kind,
           )}">edit</button>`,
         ]);
         html += table(['Option', 'Type', 'State', ''], rows);
@@ -1323,7 +1328,7 @@ function select(id: string): void {
  */
 async function promptForEdit(
   optionPath: string,
-  kind: 'string' | 'int' | 'bool',
+  kind: EditKind,
 ): Promise<void> {
   const project = state.projectInfo;
   if (!project?.editableFile) {
@@ -1338,28 +1343,179 @@ async function promptForEdit(
     return;
   }
 
-  let raw = '';
-  if (kind === 'bool') {
-    raw = window.prompt(`Set ${optionPath} to (true/false):`, 'true') ?? '';
-    if (raw.trim() === '') return;
-    const value: EditValue = {
-      kind: 'bool',
-      value: raw.trim() === 'true',
-    };
-    await requestEdit(project.editableFile, optionPath.split('.'), value);
+  // The current value is read first, so the edit starts from something
+  // real. If it cannot be read, the edit is refused rather than replacing
+  // a value with a guess.
+  let current: unknown;
+  try {
+    const { outcome } = await api.option(optionPath.split('.'));
+    if (outcome.kind !== 'known') {
+      throw new Error(
+        outcome.kind === 'error' ? outcome.message : outcome.reason,
+      );
+    }
+    current = outcome.value.value;
+  } catch (err) {
+    reviewTitle.textContent = 'Change review';
+    reviewBody.innerHTML =
+      `<div class="notice" data-kind="error"><strong>cannot read</strong> — ` +
+      `${esc(err instanceof Error ? err.message : String(err))}</div>`;
+    reviewApply.disabled = true;
+    review.hidden = false;
+    review.setAttribute('aria-hidden', 'false');
     return;
   }
 
-  const prompt = kind === 'int' ? 'a number' : 'a string';
-  raw = window.prompt(`Set ${optionPath} to ${prompt}:`, '') ?? '';
-  if (raw.trim() === '') return;
+  showValueEditor(project.editableFile, optionPath, kind, current);
+}
 
-  const value: EditValue =
-    kind === 'int'
-      ? { kind: 'int', value: Number(raw.trim()) }
-      : { kind: 'string', value: raw };
+/**
+ * Show the inline value editor.
+ *
+ * The editor is a form, not a prompt: a prompt cannot show the current
+ * value, cannot validate, and cannot express a list.
+ */
+function showValueEditor(
+  file: string,
+  optionPath: string,
+  kind: EditKind,
+  current: unknown,
+): void {
+  const currentText = renderEditValue(current as never);
 
-  await requestEdit(project.editableFile, optionPath.split('.'), value);
+  const field =
+    kind === 'bool'
+      ? `<select id="edit-value">
+           <option value="true"${currentText === 'true' ? ' selected' : ''}>true</option>
+           <option value="false"${currentText === 'false' ? ' selected' : ''}>false</option>
+         </select>`
+      : kind === 'list-of-int' || kind === 'list-of-string'
+        ? `<input id="edit-value" type="text" value="${esc(
+            listToText(current as never, kind === 'list-of-int' ? 'int' : 'string'),
+          )}" />`
+        : `<input id="edit-value" type="text" value="${esc(currentText)}" />`;
+
+  const hint =
+    kind === 'list-of-int'
+      ? 'A comma-separated list of whole numbers.'
+      : kind === 'list-of-string'
+        ? 'A comma-separated list of strings.'
+        : kind === 'int'
+          ? 'A whole number.'
+          : kind === 'bool'
+            ? 'true or false.'
+            : 'A string.';
+
+  reviewTitle.textContent = `Edit ${optionPath}`;
+  reviewBody.innerHTML = `
+    <div class="insp-section">
+      <h3>Current value</h3>
+      <pre class="code">${esc(currentText)}</pre>
+    </div>
+    <div class="insp-section">
+      <h3>New value</h3>
+      <div class="edit-row">${field}</div>
+      <p class="dim">${esc(hint)}</p>
+    </div>
+  `;
+  reviewApply.disabled = true;
+  review.hidden = false;
+  review.setAttribute('aria-hidden', 'false');
+
+  // The Apply button is replaced by a "Preview change" button, because
+  // nothing may be written without the user seeing the diff.
+  const body = document.getElementById('review-body');
+  const actions = document.querySelector('.review-actions');
+  if (!body || !actions) return;
+
+  const preview = document.createElement('button');
+  preview.className = 'primary';
+  preview.id = 'review-preview';
+  preview.textContent = 'Preview change';
+  actions.prepend(preview);
+
+  preview.addEventListener('click', () => {
+    const input = document.getElementById('edit-value') as
+      | HTMLInputElement
+      | HTMLSelectElement
+      | null;
+    if (!input) return;
+    const value = parseEditInput(input.value, kind);
+    if (value === null) {
+      body.insertAdjacentHTML(
+        'afterbegin',
+        `<div class="notice" data-kind="error"><strong>invalid</strong> — ` +
+          `That is not a valid ${esc(kind.replace('list-of-', 'list of '))}.</div>`,
+      );
+      return;
+    }
+    void requestEdit(file, optionPath.split('.'), value);
+  });
+}
+
+/** Render a value as the text the editor edits. */
+function renderEditValue(value: { kind: string } & Record<string, unknown>): string {
+  switch (value.kind) {
+    case 'scalar':
+      return String(value.value ?? '');
+    case 'list':
+      return (value.value as Array<{ kind: string; value?: unknown }>)
+        .map((v) => (v.kind === 'scalar' ? String(v.value ?? '') : ''))
+        .join(', ');
+    case 'set':
+      return Object.keys(value.value as Record<string, unknown>).join(', ');
+    case 'opaque':
+      return '';
+    default:
+      return '';
+  }
+}
+
+/** Render a list value as comma-separated text. */
+function listToText(
+  value: { kind: string } & Record<string, unknown>,
+  elementKind: 'int' | 'string',
+): string {
+  if (value.kind !== 'list') return '';
+  return (value.value as Array<{ kind: string; value?: unknown }>)
+    .map((v) => (v.kind === 'scalar' ? String(v.value ?? '') : ''))
+    .join(', ');
+}
+
+/** Parse the editor's text into a value, or null when it is invalid. */
+function parseEditInput(
+  text: string,
+  kind: EditKind,
+): EditValue | null {
+  if (kind === 'bool') {
+    const t = text.trim().toLowerCase();
+    if (t !== 'true' && t !== 'false') return null;
+    return { kind: 'bool', value: t === 'true' };
+  }
+  if (kind === 'int') {
+    const t = text.trim();
+    if (!/^-?\d+$/.test(t)) return null;
+    return { kind: 'int', value: Number(t) };
+  }
+  if (kind === 'list-of-int' || kind === 'list-of-string') {
+    const parts = text
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p !== '');
+    if (kind === 'list-of-int') {
+      const items: EditValue[] = [];
+      for (const part of parts) {
+        if (!/^-?\d+$/.test(part)) return null;
+        items.push({ kind: 'int', value: Number(part) });
+      }
+      return { kind: 'list', value: items };
+    }
+    return {
+      kind: 'list',
+      value: parts.map((p) => ({ kind: 'string', value: p })),
+    };
+  }
+  return { kind: 'string', value: text };
 }
 
 const review = $<HTMLElement>('review');
@@ -1431,6 +1587,8 @@ function hideReview(): void {
   review.hidden = true;
   review.setAttribute('aria-hidden', 'true');
   state.pendingPlan = null;
+  // Remove any editor-only buttons.
+  document.getElementById('review-preview')?.remove();
 }
 
 /**

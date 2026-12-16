@@ -455,7 +455,16 @@ async function evalConfig(
   const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
-    ['eval', '--json', '--show-trace', `.#${opts.attribute}`, '--apply', applyFn],
+    [
+      'eval',
+      '--json',
+      '--show-trace',
+      // The `path:` prefix anchors the flake reference to the current
+      // directory; a bare `.#attr` resolves against the git repository.
+      `path:.#${opts.attribute}`,
+      '--apply',
+      applyFn,
+    ],
     {
       cwd: opts.cwd,
       timeoutMs: opts.timeoutMs ?? 180_000,

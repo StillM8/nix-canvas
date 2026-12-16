@@ -64,7 +64,12 @@ function inspectionEnv(extra?: string[]): Record<string, string> {
 
 function installable(project: ProjectRef): string {
   const attr = project.attribute ?? 'nixosConfigurations.host';
-  return `.#${attr}`;
+  // The `path:` prefix is REQUIRED. A bare `.#attr` is resolved against the
+  // enclosing GIT REPOSITORY, not against the current directory: inside a
+  // repository, Nix looks for the flake at the repository root and then
+  // walks up, which finds the wrong flake or fails with "not tracked by
+  // Git". `path:` anchors the reference to the current directory.
+  return `path:.#${attr}`;
 }
 
 /**

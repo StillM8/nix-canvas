@@ -134,8 +134,12 @@ export function renderEditValue(value: EditValue): string {
       return value.value ? 'true' : 'false';
     case 'null':
       return 'null';
-    case 'list':
-      return `[ ${value.value.map(renderEditValue).join(' ')} ]`;
+    case 'list': {
+      // An empty list renders as "[ ]", not "[  ]": the latter is valid
+      // Nix but reads like a formatting mistake.
+      const items = value.value.map(renderEditValue);
+      return items.length === 0 ? '[ ]' : `[ ${items.join(' ')} ]`;
+    }
     case 'attrset': {
       const entries = Object.entries(value.value);
       if (entries.length === 0) return '{ }';

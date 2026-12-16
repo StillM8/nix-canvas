@@ -301,7 +301,7 @@ async function evalApply(
       'eval',
       '--json',
       '--show-trace',
-      `.#${opts.attribute}`,
+      `path:.#${opts.attribute}`,
       '--apply',
       applyFn,
     ],

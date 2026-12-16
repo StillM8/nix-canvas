@@ -328,7 +328,10 @@ export async function readToplevelGraph(
     [
       'eval',
       '--raw',
-      '.#' + attribute + '.config.system.build.toplevel.drvPath',
+      // The `path:` prefix anchors the flake reference to the current
+      // directory. A bare `.#attr` is resolved against the enclosing GIT
+      // repository, which finds the wrong flake.
+      'path:.#' + attribute + '.config.system.build.toplevel.drvPath',
     ],
     {
       cwd: opts.cwd,
