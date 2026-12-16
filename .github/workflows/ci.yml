@@ -198,19 +198,38 @@ jobs:
 
       - run: npm ci
 
+      # The release check compares against the latest TAG, and the tags are
+      # not in a shallow clone. Without them the check would always think
+      # the version had changed, and every push would try to publish.
+      - name: Fetch the tags
+        run: git fetch --tags --force --quiet || true
+
       - name: Publish when the version changes
         run: |
           set -eu
           VERSION="$(node -p "require('./package.json').version")"
-          if [ "$VERSION" != "$(git describe --tags --abbrev=0 2>/dev/null || echo 0.0.0)" ]; then
-            echo "Version $VERSION differs from the last tag. Creating a release."
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag "v$VERSION"
-            git push origin "v$VERSION"
-            gh release create "v$VERSION" --generate-notes
-          else
-            echo "The version has not changed. Nothing to release."
+          TAG="v$VERSION"
+
+          # The tag CARRIES the "v", so the comparison has to as well.
+          # Comparing "0.1.0" against "v0.1.0" would always differ, and
+          # every push would try to publish.
+          LATEST="$(git describe --tags --abbrev=0 2>/dev/null || echo '')"
+          if [ "$TAG" = "$LATEST" ]; then
+            echo "The version has not changed ($TAG). Nothing to release."
+            exit 0
           fi
+
+          # A tag may already exist if a release was created by hand.
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "The tag $TAG already exists. Nothing to release."
+            exit 0
+          fi
+
+          echo "Version $VERSION differs from the last tag ($LATEST). Creating a release."
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
