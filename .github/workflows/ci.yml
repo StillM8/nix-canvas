@@ -10,8 +10,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The Nix image is a pure Nix store: no /lib, no distribution, no glibc and
+# no Node. That means NO JavaScript-based action can run inside it, because
+# every such action executes `node` from a path the image does not have.
+#
+# So the Nix job checks out with plain git and installs Node THROUGH Nix.
+# The typecheck job runs on a normal Ubuntu runner, where the standard
+# actions work fine.
 jobs:
-  # Type checking needs no Nix at all.
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
@@ -28,26 +34,32 @@ jobs:
       - name: Typecheck every package
         run: npm run typecheck
 
-  # The test suite runs against a REAL Nix, because the point of the
-  # adapter is to talk to the real evaluator rather than to a mock.
-  #
-  # The `nixos/nix` image is a pure Nix store with no /lib and no
-  # distribution, so Node is provided BY NIX rather than installed from a
-  # tarball. That keeps the environment identical to the one the project
-  # develops against, and it pins the Node version the same way the Nix
-  # version is pinned.
   test:
     name: Test (Nix 2.35.6)
     runs-on: ubuntu-latest
     container:
       image: docker.io/nixos/nix:2.35.6
+    env:
+      # The features the adapter needs, and the policy that inspection must
+      # never trigger a build.
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        allow-import-from-derivation = false
+        sandbox = true
     steps:
-      - uses: actions/checkout@v4
+      # A shell checkout, because actions/checkout needs Node.
+      - name: Check out the repository
+        run: |
+          set -eu
+          git init -q .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git config --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --depth 1 origin "${{ github.ref_name }}"
+          git checkout -q FETCH_HEAD
 
       - name: Provide Node through Nix
         run: |
           set -eu
-          echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf 2>/dev/null || true
           nix profile install nixpkgs#nodejs_24
           echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
 
@@ -60,19 +72,5 @@ jobs:
       - name: Install the dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Enable the Nix features the adapter needs
-        run: |
-          mkdir -p /etc/nix
-          printf 'experimental-features = nix-command flakes\nallow-import-from-derivation = false\nsandbox = true\n' > /etc/nix/nix.conf
-          nix show-config 2>/dev/null | grep -E "experimental-features|allow-import-from-derivation" || true
-
       - name: Run the test suite
         run: npm test
-
-      - name: Upload the job journal
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-journal
-          path: nixcanvas/fixtures/.nixcanvas/
-          if-no-files-found: ignore
