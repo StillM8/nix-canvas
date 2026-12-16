@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  errorLine,
   parseImperativeProfiles,
   readBuildClosure,
   readProfileScope,
@@ -114,4 +115,26 @@ test('a path that is not in the store has no closure, and says so', async () => 
     outcome.reason.includes('built'),
     `the reason must say a closure only exists after a build: ${outcome.reason}`,
   );
+});
+
+test('the error line is read, not the warning line', () => {
+  // CI's Nix prints a warning about $HOME before the actual error. Reading
+  // the first line would report the warning as the reason for the
+  // failure, which sends the reader in exactly the wrong place.
+  assert.equal(
+    errorLine(
+      "warning: $HOME ('/github/home') is not owned by you, falling back\n" +
+        "error: 'x' is too short to be a valid store path\n",
+    ),
+    "'x' is too short to be a valid store path",
+  );
+
+  // An error on its own.
+  assert.equal(errorLine('error: something broke\n'), 'something broke');
+
+  // A warning on its own is still reported, because it is all there is.
+  assert.equal(errorLine('only a warning'), 'only a warning');
+
+  // Nothing at all.
+  assert.equal(errorLine(''), 'unknown error');
 });

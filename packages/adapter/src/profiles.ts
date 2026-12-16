@@ -45,6 +45,28 @@ export interface ProfileScopeOptions {
 }
 
 /**
+ * Read the ERROR line out of a command's stderr.
+ *
+ * The stderr may carry WARNINGS before the error — CI's Nix prints a
+ * warning about $HOME not being owned, for instance. The error line is
+ * the one that starts with "error:", so that is the one which is read.
+ * Without this, a warning about $HOME is reported as the reason a
+ * command failed, which sends the reader in exactly the wrong place.
+ */
+export function errorLine(stderr: string): string {
+  const errored = stderr.split('\n').find((l) => l.trim().startsWith('error:'));
+  if (errored !== undefined) {
+    return errored.trim().replace(/^error:\s*/, '');
+  }
+  return (
+    stderr
+      .split('\n')
+      .find((l) => l.trim() !== '')
+      ?.trim() ?? 'unknown error'
+  );
+}
+
+/**
  * Resolve a legacy Nix tool, such as `nix-store`.
  *
  * These live in the Nix profile beside the `nix` binary. When the `nix`
@@ -135,8 +157,7 @@ export async function readProfileScope(opts: ProfileScopeOptions): Promise<
   });
 
   if (!result.ok) {
-    const first =
-      result.stderr.split('\n').find((l) => l.trim() !== '') ?? 'unknown error';
+    const first = errorLine(result.stderr);
     return {
       kind: 'unknown',
       reason: /not installed|no such file|ENOENT/i.test(first)
@@ -238,8 +259,7 @@ export async function readBuildClosure(opts: BuildClosureOptions): Promise<
   );
 
   if (!result.ok) {
-    const first =
-      result.stderr.split('\n').find((l) => l.trim() !== '') ?? 'unknown error';
+    const first = errorLine(result.stderr);
     return {
       kind: 'unknown',
       reason:
