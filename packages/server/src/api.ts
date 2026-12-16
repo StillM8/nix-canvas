@@ -40,6 +40,12 @@ import {
 } from '@nixcanvas/adapter';
 import { run } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
+import {
+  layoutIsOutsideProject,
+  readLayout,
+  setNodePosition,
+  type LayoutState,
+} from './layout.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
 import {
   applyPlan,
@@ -561,6 +567,47 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         tags: outcome.kind === 'known' ? outcome.value.tags : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
       });
+      return;
+    }
+
+    // --- the layout ------------------------------------------------------
+    // The layout is PURELY VISUAL: it records where nodes are drawn. It
+    // lives outside the evaluated project, so moving a node cannot change
+    // the built system (report §5.1, B-33).
+    if (path === '/api/layout') {
+      const layout = readLayout({ root });
+      const check = layoutIsOutsideProject({ root });
+      sendJson(res, 200, {
+        layout,
+        // Whether the layout can be stored safely. When it cannot, the UI
+        // says so instead of writing a file that would change the build.
+        storable: check.ok,
+        reason: check.ok ? undefined : check.reason,
+      });
+      return;
+    }
+
+    if (path === '/api/layout/position' && req.method === 'POST') {
+      const body = (await readJsonBody(req)) as
+        | { nodeId?: string; x?: number; y?: number }
+        | null;
+      if (!body?.nodeId || typeof body.x !== 'number' || typeof body.y !== 'number') {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected {"nodeId": "...", "x": 0, "y": 0}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      const layout = setNodePosition(
+        { root },
+        body.nodeId,
+        body.x,
+        body.y,
+      );
+      sendJson(res, 200, { layout });
       return;
     }
 

@@ -154,6 +154,25 @@ export const api = {
       limits: string[];
     }>('/api/storage'),
 
+  /** The layout: where nodes are drawn. Purely visual. */
+  layout: () =>
+    getJson<{
+      layout: {
+        project: string;
+        identity: string;
+        positions: Record<string, { x: number; y: number }>;
+        collapsed: string[];
+        views: Array<{ id: string; name: string; filter?: string }>;
+        version: number;
+      };
+      storable: boolean;
+      reason?: string;
+    }>('/api/layout'),
+
+  /** Move a node. This is a purely visual action. */
+  setNodePosition: (nodeId: string, x: number, y: number) =>
+    postJson<{ layout: unknown }>('/api/layout/position', { nodeId, x, y }),
+
   /** The fleet view: the machines the flake declares. */
   fleet: () =>
     getJson<{
