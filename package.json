@@ -2,16 +2,23 @@
   "name": "nixcanvas",
   "version": "0.1.0",
   "private": true,
-  "description": "A visual control plane for Nix and NixOS — inspection first, controlled authoring second",
+  "description": "A visual control plane for Nix and NixOS \u2014 inspection first, controlled authoring second",
   "type": "module",
-  "workspaces": ["packages/protocol", "packages/adapter", "packages/server", "packages/web"],
-  "engines": { "node": ">=22.6.0" },
+  "workspaces": [
+    "packages/protocol",
+    "packages/adapter",
+    "packages/server",
+    "packages/web"
+  ],
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p packages/protocol/tsconfig.json && tsc --noEmit -p packages/adapter/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
-    "test": "node --test packages/adapter/test/unit.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts",
-    "test:unit": "node --test packages/adapter/test/unit.test.ts",
-    "test:integration": "node --test packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts",
-    "test:server": "node --test packages/server/test/api.test.ts",
+    "test": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts",
+    "test:unit": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts",
+    "test:integration": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts",
+    "test:server": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/server/test/api.test.ts",
     "container:up": "./scripts/nix-container.sh up",
     "container:down": "./scripts/nix-container.sh down",
     "container:status": "./scripts/nix-container.sh status",

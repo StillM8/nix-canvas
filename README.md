@@ -2,10 +2,16 @@
 
 **A visual control plane for Nix and NixOS.** Inspection first, controlled authoring second.
 
+[![CI](https://github.com/StillM8/nix-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/StillM8/nix-canvas/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Repository:** <https://github.com/StillM8/nix-canvas>
+
 Built from the architecture in *A Visual Control Plane for Nix and NixOS* (the research
-report in the parent folder). This repository implements the report's **Gate 1** — a
-truthful, read-only inspector — with the groundwork for Gate 2 (controlled editing)
-already in place.
+report in [`docs/research-report.md`](docs/research-report.md), also included as a PDF in
+[`docs/research-report.pdf`](docs/research-report.pdf)). This repository implements the
+report's **Gate 1** — a truthful, read-only inspector — with the groundwork for Gate 2
+(controlled editing) already in place.
 
 ---
 

@@ -1,3 +1,5 @@
 export * from './exec.ts';
 export * from './capabilities.ts';
 export * from './inspect.ts';
+export * from './nixparse.ts';
+export * from './edit.ts';
