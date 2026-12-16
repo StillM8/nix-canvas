@@ -53,18 +53,39 @@ export interface ProjectInfo extends ProjectRef {
  * same-origin token endpoint, so the user never has to paste it.
  */
 let cachedToken: string | null = null;
+let tokenPromise: Promise<string | null> | null = null;
 
+/**
+ * Read the controller token.
+ *
+ * The PROMISE is memoised, not the value. The page fires a dozen
+ * requests at once, and each of them needs the token; if they each
+ * fetched it separately, the ones that lost the race would send no token
+ * and be refused with a 401.
+ *
+ * A failed fetch is NOT cached, so a later request can try again.
+ */
 async function controllerToken(): Promise<string | null> {
   if (cachedToken !== null) return cachedToken;
-  try {
-    const response = await fetch('/api/token');
-    if (!response.ok) return null;
-    const body = (await response.json()) as { token?: string };
-    cachedToken = body.token ?? null;
-    return cachedToken;
-  } catch {
-    return null;
-  }
+  if (tokenPromise !== null) return tokenPromise;
+
+  tokenPromise = (async () => {
+    try {
+      const response = await fetch('/api/token');
+      if (!response.ok) return null;
+      const body = (await response.json()) as { token?: string };
+      cachedToken = body.token ?? null;
+      return cachedToken;
+    } catch {
+      return null;
+    } finally {
+      // The promise is released either way, so a transient failure does
+      // not disable the token for the rest of the session.
+      tokenPromise = null;
+    }
+  })();
+
+  return tokenPromise;
 }
 
 /** Fetch with the controller token attached. */

@@ -48,7 +48,7 @@ import {
   readStorageView,
   readWorkingTree,
 } from '@nixcanvas/adapter';
-import { run } from '@nixcanvas/adapter';
+import { resolveNix, run } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { checkRequest, loadOrCreateToken } from './auth.ts';
 import {
@@ -125,10 +125,19 @@ export async function startServer(
   // fail with a confusing error. This is checked once, at startup, and
   // reported plainly — the report's rule that "no observation must never
   // be rendered as healthy" applies to the controller too.
-  const rootCheck = await run('nix', ['path-info', '--all'], {
+  //
+  // The NIX is resolved the same way the adapter resolves it, not by
+  // taking the bare name from PATH. On a host with no Nix of its own —
+  // which is the whole point of the container — the only route is the
+  // project's own wrapper, and a bare `nix` would report that Nix is
+  // missing when it is perfectly reachable.
+  const rootCheck = await run(resolveNix(), ['path-info', '--all'], {
     cwd: root,
     timeoutMs: 60_000,
-    maxBuffer: 1024,
+    // The store listing is thousands of lines, and a truncated buffer
+    // makes the command fail — which would be reported as "Nix could not
+    // be reached" when Nix is perfectly reachable.
+    maxBuffer: 64 * 1024 * 1024,
   });
   if (!rootCheck.ok) {
     const detail = rootCheck.stderr.split('\n')[0] ?? 'unknown error';
