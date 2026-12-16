@@ -40,7 +40,9 @@ import {
   readFleetView,
   readGitHistory,
   planDeployment,
+  readBuildClosure,
   readHistoricalGenerations,
+  readProfileScope,
   readSecurityView,
   readStorageView,
   readWorkingTree,
@@ -676,6 +678,43 @@ export async function startServer(
         timeoutMs: opts.timeoutMs,
         allowBuild: body?.allowBuild !== false,
       });
+      sendJson(res, 200, { outcome });
+      return;
+    }
+
+    // --- the imperative profiles scope -------------------------------------
+    // Packages installed through profile commands. Kept separate from
+    // the system packages: no flake declares them.
+    if (path === '/api/scopes/profile') {
+      const outcome = await cached('profile-scope', () =>
+        readProfileScope({ cwd: root, timeoutMs: opts.timeoutMs }),
+      );
+      sendJson(res, 200, { outcome });
+      return;
+    }
+
+    // --- the build closure scope -------------------------------------------
+    // What the build NEEDED, which is not the same as what the realised
+    // system needs at runtime.
+    if (path === '/api/scopes/build-closure') {
+      const body = (await readJsonBody(req)) as { storePath?: string } | null;
+      if (!body?.storePath) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected {"storePath": "/nix/store/..."}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      const outcome = await cached(`build-closure:${body.storePath}`, () =>
+        readBuildClosure({
+          cwd: root,
+          storePath: body.storePath as string,
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
       sendJson(res, 200, { outcome });
       return;
     }

@@ -197,7 +197,7 @@ to be relied on to manage a real machine.
 | **Authentication** | ✅ A per-run token on every request, an origin check against cross-origin pages, and owner-only token file permissions |
 | **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |
 | **Secrets** | ⚠️ Secret REFERENCES are read and their values are never read. **No secret backend**: nothing is provisioned or rotated. |
-| **Package scopes** | ⚠️ **9 of the report's 11.** `profile` (imperative) and `build-closure` are not read. The store and profile counts grow as the store grows, so the numbers here are a snapshot |
+| **Package scopes** | ✅ **All 11 of the report's §6.1**, each read separately, each saying where an edit to it belongs |
 | **Build graph** | ✅ The derivations of the toplevel, with inputs and outputs |
 | **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
 | **Declared vs observed** | ✅ The network, storage and security views say plainly what they cannot tell |

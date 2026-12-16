@@ -14,3 +14,4 @@ export * from './deploy.ts';
 export * from './executor.ts';
 export * from './deployer.ts';
 export * from './external.ts';
+export * from './profiles.ts';
