@@ -94,6 +94,9 @@ Verified against Nix 2.35.6 and nixpkgs `nixos-26.11` (rev `58ac2f0e…`).
 | Store closure | `nix path-info --json-format 2`, with base-name keys rejoined to full paths | `inspectClosure()` |
 | "Why is this here?" | `nix why-depends --precise` with the referencing file and byte excerpt | `inspectWhyDepends()` |
 | **Build graph** | 3733 derivations of the system's toplevel, with inputs and outputs. The JSON format is detected, not assumed | `readToplevelGraph()` |
+| **Network** | Declared interfaces, listeners (with their owning service) and firewall policies | `readNetworkView()` |
+| **Storage** | Declared volumes and devices | `readStorageView()` |
+| **Security** | 47 identities, the privilege grants, and the secret **references** — never their values | `readSecurityView()` |
 | **Runtime observation** | 467 units from the host's systemd, with a timestamp, freshness and scope | `observeUnits()` |
 | **Source-preserving parser** | Exact source spans for every assignment; managed vs source-owned classification | `parseNixFile()` |
 | **Surgical edit engine** | Replaces one value span; every other byte survives. Refuses stale edits and source-owned regions | `applyEdit()` |
@@ -108,9 +111,10 @@ node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
 # → http://127.0.0.1:8477
 ```
 
-Eight views — **Machine**, **Packages**, **Modules**, **Options**, **Store**,
-**Build**, **Runtime**, **Generations** — each with a canvas *and* a table, because the
-report requires "a table/tree alternative to every graph" (§7.3). Selecting a node opens an inspector with
+Ten views — **Machine**, **Packages**, **Modules**, **Options**, **Store**,
+**Network**, **Storage**, **Security**, **Build**, **Runtime**, **Generations** — each with a
+canvas *and* a table, because the report requires "a table/tree alternative to every
+graph" (§7.3). Selecting a node opens an inspector with
 the effective value, the type, the default, the definitions attributed to real files, and
 a plain-text relationships list — the accessible equivalent of the canvas (§7.2).
 
@@ -190,7 +194,8 @@ to be relied on to manage a real machine.
 | **Package scopes** | ⚠️ **6 of the report's 11.** `profile`, `dev-environment`, `build-closure`, `historical-generation`, `external` are not read |
 | **Build graph** | ✅ 3733 derivations of the toplevel, with inputs and outputs |
 | **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
-| **The report's other view families** | ❌ Fleet, Network, Storage, Security, Change/history are not implemented |
+| **Declared vs observed** | ✅ The network, storage and security views say plainly what they cannot tell |
+| **The report's other view families** | ❌ Fleet and Change/history are not implemented |
 | **CI** | ✅ Two jobs, green on every push |
 | **Version control** | ✅ Git, on GitHub |
 | **Licence** | ✅ MIT |
