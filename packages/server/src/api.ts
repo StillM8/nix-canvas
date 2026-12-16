@@ -31,8 +31,10 @@ import {
   observeUnits,
   readToplevelGraph,
   readNetworkView,
+  readGitHistory,
   readSecurityView,
   readStorageView,
+  readWorkingTree,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -508,6 +510,25 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         devices: outcome.kind === 'known' ? outcome.value.devices : [],
         dataDirs: outcome.kind === 'known' ? outcome.value.dataDirs : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
+      });
+      return;
+    }
+
+    // --- the change and history view ---------------------------------------
+    // The source diff comes from git, the rollout state from the job
+    // journal. When the project is not a git repository, that is reported
+    // as an explicit unknown rather than as an empty history.
+    if (path === '/api/history') {
+      const [history, tree] = await Promise.all([
+        readGitHistory({ cwd: root, repo: root, timeoutMs: 30_000 }),
+        readWorkingTree({ cwd: root, repo: root, timeoutMs: 30_000 }),
+      ]);
+
+      sendJson(res, 200, {
+        history,
+        tree,
+        // The rollout state: the jobs the controller has run.
+        jobs: journal.list(50),
       });
       return;
     }

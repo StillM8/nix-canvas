@@ -146,6 +146,38 @@ export const api = {
       limits: string[];
     }>('/api/storage'),
 
+  /** The change and history view: source history, working tree, rollout. */
+  history: () =>
+    getJson<{
+      history: {
+        kind: string;
+        value?: Array<{
+          hash: string;
+          shortHash: string;
+          author: string;
+          date: string;
+          subject: string;
+        }>;
+        reason?: string;
+      };
+      tree: {
+        kind: string;
+        value?: {
+          dirty: boolean;
+          changes: Array<{ path: string; status: string }>;
+          revision?: string;
+        };
+        reason?: string;
+      };
+      jobs: Array<{
+        id: string;
+        kind: string;
+        phase: string;
+        startedAt: string;
+        finishedAt?: string;
+      }>;
+    }>('/api/history'),
+
   /** The build view: the derivation graph of the system's toplevel. */
   build: () =>
     getJson<{

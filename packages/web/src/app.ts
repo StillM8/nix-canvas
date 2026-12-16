@@ -28,7 +28,8 @@ type ViewName =
   | 'security'
   | 'build'
   | 'runtime'
-  | 'generations';
+  | 'generations'
+  | 'history';
 
 interface View {
   id: ViewName;
@@ -47,6 +48,7 @@ const VIEWS: View[] = [
   { id: 'build', label: 'Build' },
   { id: 'runtime', label: 'Runtime' },
   { id: 'generations', label: 'Generations' },
+  { id: 'history', label: 'Change' },
 ];
 
 interface State {
@@ -85,6 +87,35 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  historyInfo: {
+    history: {
+      kind: string;
+      value?: Array<{
+        hash: string;
+        shortHash: string;
+        author: string;
+        date: string;
+        subject: string;
+      }>;
+      reason?: string;
+    };
+    tree: {
+      kind: string;
+      value?: {
+        dirty: boolean;
+        changes: Array<{ path: string; status: string }>;
+        revision?: string;
+      };
+      reason?: string;
+    };
+    jobs: Array<{
+      id: string;
+      kind: string;
+      phase: string;
+      startedAt: string;
+      finishedAt?: string;
+    }>;
+  } | null;
   securityInfo: {
     limits: string[];
     identities: Array<{
@@ -193,6 +224,7 @@ const state: State = {
   networkInfo: null,
   storageInfo: null,
   securityInfo: null,
+  historyInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -1140,6 +1172,82 @@ function render(): void {
       break;
     }
 
+    case 'history': {
+      const hist = state.historyInfo;
+      if (!hist) {
+        html += '<p class="dim">Reading the project history…</p>';
+      } else {
+        // The source history. When the project is not a git repository,
+        // that is an explicit unknown, not an empty history.
+        if (hist.history.kind !== 'known') {
+          html +=
+            `<div class="notice" data-kind="unknown"><strong>${esc(
+              hist.history.kind,
+            )}</strong> — ${esc(hist.history.reason ?? 'the history is unavailable')}</div>`;
+        }
+
+        // The working tree: whether the source NixCanvas would edit is
+        // the source the user is looking at.
+        if (hist.tree.kind === 'known') {
+          const tree = hist.tree.value;
+          if (tree) {
+            html +=
+              `<div class="notice" data-kind="${tree.dirty ? 'unknown' : 'known'}">` +
+              `<strong>${tree.dirty ? 'uncommitted changes' : 'clean tree'}</strong>` +
+              (tree.revision
+                ? ` at <span class="mono">${esc(tree.revision.slice(0, 12))}</span>`
+                : '') +
+              (tree.changes.length > 0
+                ? ` — ${tree.changes.length} file(s) differ`
+                : '') +
+              `</div>`;
+          }
+        }
+
+        if (state.showTable) {
+          if (hist.history.kind === 'known') {
+            const rows = (hist.history.value ?? []).map((c) => [
+              `<span class="mono">${esc(c.shortHash)}</span>`,
+              `<span class="mono dim">${esc(c.date.slice(0, 10))}</span>`,
+              `<span class="dim">${esc(c.author)}</span>`,
+              `<span class="cell-name">${esc(truncate(c.subject, 60))}</span>`,
+            ]);
+            html += table(['Commit', 'Date', 'Author', 'Subject'], rows);
+          }
+
+          const tree = hist.tree.kind === 'known' ? hist.tree.value : undefined;
+          if (tree && tree.changes.length > 0) {
+            const changeRows = tree.changes.map((c) => [
+              `<span class="mono">${esc(c.status)}</span>`,
+              `<span class="mono dim">${esc(c.path)}</span>`,
+            ]);
+            html += table(['Change', 'Path'], changeRows);
+          }
+
+          if (hist.jobs.length > 0) {
+            const jobRows = hist.jobs.map((j) => [
+              `<span class="mono">${esc(j.kind)}</span>`,
+              `<span class="badge" data-tone="${
+                j.phase === 'succeeded'
+                  ? 'ok'
+                  : j.phase === 'failed'
+                    ? 'danger'
+                    : j.phase === 'unknown'
+                      ? 'warn'
+                      : 'muted'
+              }">${esc(j.phase)}</span>`,
+              `<span class="mono dim">${esc(j.startedAt.slice(0, 19).replace('T', ' '))}</span>`,
+            ]);
+            html += table(['Job', 'Phase', 'Started'], jobRows);
+          }
+        }
+
+        const commits = hist.history.kind === 'known' ? hist.history.value?.length ?? 0 : 0;
+        countEl.textContent = `${commits} commits, ${hist.jobs.length} jobs`;
+      }
+      break;
+    }
+
     case 'generations': {
       const gens = state.generations ?? [];
       if (state.generationsOutcome && state.generationsOutcome.kind !== 'known') {
@@ -1464,6 +1572,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the views report their own absence */
+  }
+
+  try {
+    const history = await api.history();
+    state.historyInfo = history as never;
+    render();
+  } catch {
+    /* the view reports its own absence */
   }
 
   try {
