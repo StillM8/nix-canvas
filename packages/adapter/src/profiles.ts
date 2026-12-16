@@ -22,6 +22,8 @@
  */
 
 import type { Outcome, PackageRef } from '@nixcanvas/protocol';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { resolveNix, run } from './exec.ts';
 
 export interface ImperativeProfile {
@@ -40,6 +42,33 @@ export interface ProfileScopeOptions {
   nix?: string;
   /** A timeout for each command. */
   timeoutMs?: number;
+}
+
+/**
+ * Resolve a legacy Nix tool, such as `nix-store`.
+ *
+ * These live in the Nix profile beside the `nix` binary. When the `nix`
+ * path is known, the sibling is found by substitution. When it is the
+ * bare name on PATH — as in CI, where NC_NIX_MODE=local — the sibling is
+ * looked for on PATH directly, and the legacy profile directory is
+ * tried.
+ */
+export function resolveLegacyTool(name: string): string {
+  const nix = resolveNix();
+
+  // The `nix` path is known: the sibling is beside it.
+  if (nix.includes('/')) {
+    const sibling = nix.replace(/\/nix$/, `/${name}`);
+    if (existsSync(sibling)) return sibling;
+  }
+
+  // The Nix profile's own bin directory holds the legacy tools.
+  const profile = '/nix/var/nix/profiles/default/bin';
+  const inProfile = resolve(profile, name);
+  if (existsSync(inProfile)) return inProfile;
+
+  // Otherwise, whatever is on PATH.
+  return name;
 }
 
 /**
@@ -193,9 +222,11 @@ export async function readBuildClosure(opts: BuildClosureOptions): Promise<
   // not a subcommand. The requisites are reported by the `nix-store`
   // binary, which prints one path per line.
   //
-  // The binary sits beside the `nix` one in the profile, so the same
-  // directory is used.
-  const nixStore = nix.replace(/\/nix$/, '/nix-store');
+  // The binary is NOT found by substituting the `nix` path: when the Nix
+  // is the bare name on PATH — which is the case in CI, where
+  // NC_NIX_MODE=local — there is no path to substitute. So it is
+  // resolved on its own, in the same way as `nix` itself.
+  const nixStore = resolveLegacyTool('nix-store');
   const result = await run(
     nixStore,
     ['--query', '--requisites', opts.storePath],
