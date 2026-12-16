@@ -230,8 +230,19 @@ The deployment machinery follows the report's shape (§9.2, §10.2): a plan is a
 structured, digest-bound DESCRIPTION; the executor is a separate component that holds
 the privilege; every mutating step is preceded by a revalidation of the source, the
 target and the deployment lease; and no user string ever reaches a command line,
-because the commands are argument arrays. What is **not** there is a deployment
-adapter — so a plan reports that it needs one and changes nothing.
+because the commands are argument arrays.
+
+The ADAPTER does the unprivileged work: it evaluates, builds the toplevel explicitly
+(not with `nix flake check`, which "builds the checks outputs" rather than the machine
+configuration), and computes the closure difference. What it does **not** do is
+activate: the steps that need a real machine — validating against it, testing on it,
+pinning its recovery closure, staging its secrets, copying closures to it — report
+that they have no target, and the run stops at the activation with that reason.
+
+The dry run is opt-in, because a dry activation runs activation snippets that declare
+support for dry mode, and the report says that "is not an isolation guarantee for
+untrusted code". Its result is reported as evidence about the plan, never as a
+success.
 
 Gate 3 — a real connection, with credentials, private routing and readiness — has not
 been started. It is the highest-risk piece of the report and it should not be rushed.
