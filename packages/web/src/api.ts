@@ -210,6 +210,27 @@ export const api = {
       }>;
     }>('/api/external'),
 
+  /**
+   * The options the editor MAY write, derived from the project.
+   *
+   * An option the editor cannot write is listed with the reason, so the
+   * boundary of the managed subset is visible rather than implied.
+   */
+  editableOptions: () =>
+    getJson<{
+      outcome: Outcome<unknown>;
+      options: Array<{
+        path: string[];
+        type: string;
+        description: string;
+        editable: boolean;
+        kind?: string;
+        reason?: string;
+        declaredIn: string[];
+        readOnly: boolean;
+      }>;
+    }>('/api/options-editable'),
+
   /** The layout: where nodes are drawn. Purely visual. */
   layout: () =>
     getJson<{

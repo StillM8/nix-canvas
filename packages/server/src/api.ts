@@ -36,6 +36,7 @@ import {
   readToplevelGraph,
   readNetworkView,
   buildAndDiff,
+  listEditableOptions,
   readExternalScope,
   readFleetView,
   readGitHistory,
@@ -433,6 +434,25 @@ export async function startServer(
       sendJson(res, 200, {
         generations: outcome.kind === 'known' ? outcome.value : [],
         outcome,
+      });
+      return;
+    }
+
+    // --- the editable options ---------------------------------------------
+    // The options the editor MAY write, with their declared types. The
+    // list is derived from the project, not hard-coded, and an option the
+    // editor cannot write is listed with the reason rather than hidden.
+    if (path === '/api/options-editable') {
+      const outcome = await cached('editable-options', () =>
+        listEditableOptions({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        options: outcome.kind === 'known' ? outcome.value.options : [],
       });
       return;
     }

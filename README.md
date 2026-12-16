@@ -191,8 +191,9 @@ to be relied on to manage a real machine.
 | Inspection never builds | ✅ Asserted by a test that diffs the store's built outputs — and a negative control proves the test can detect a real build |
 | Survives concurrent use | ✅ Requests are coalesced and cached (20 parallel identical requests: 1.85s, not 72s) |
 | Survives a controller restart | ✅ SQLite journal; interrupted jobs become `unknown`, not "failed" |
-| Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI edits strings, integers, booleans and lists of integers. |
+| Edits configuration | ✅ A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The option list is **derived from the project** — 8800 of its 12936 options are writable, and the other 4136 are listed with the reason |
 | **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
+| **The managed subset** | ✅ Published: literal scalars, literal lists and attribute sets. A submodule, a function, a path and a package are refused **with the reason**, never flattened to their evaluated value |
 | **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
 | **Authentication** | ✅ A per-run token on every request, an origin check against cross-origin pages, and owner-only token file permissions |
 | **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |

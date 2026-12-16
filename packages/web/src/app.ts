@@ -101,6 +101,14 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  editableOptions: Array<{
+    path: string[];
+    type: string;
+    description: string;
+    editable: boolean;
+    kind?: string;
+    reason?: string;
+  }> | null;
   externalInfo: {
     managers: Array<{
       kind: string;
@@ -278,6 +286,7 @@ const state: State = {
   historyInfo: null,
   fleetInfo: null,
   externalInfo: null,
+  editableOptions: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -994,41 +1003,57 @@ function render(): void {
     }
 
     case 'options': {
-      // The options the editor can write, with the KIND the editor
-      // understands. The kinds are deliberately narrower than Nix's: the
-      // editor may only write what it can write correctly.
-      const options: Array<[string, string, EditKind]> = [
-        ['networking.hostName', 'string', 'string'],
-        ['time.timeZone', 'string', 'string'],
-        ['services.openssh.enable', 'boolean', 'bool'],
-        ['services.openssh.ports', 'list of integer', 'list-of-int'],
-        ['services.openssh.openFirewall', 'boolean', 'bool'],
-        ['services.nginx.enable', 'boolean', 'bool'],
-        ['services.printing.enable', 'boolean', 'bool'],
-        [
-          'networking.firewall.allowedTCPPorts',
-          'list of integer',
-          'list-of-int',
-        ],
-        [
-          'networking.firewall.allowedUDPPorts',
-          'list of integer',
-          'list-of-int',
-        ],
-      ];
-      const filtered = options.filter(([p]) => matchesFilter(p));
-      if (state.showTable) {
-        const rows = filtered.map(([p, t, kind]) => [
-          `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`,
-          `<span class="mono dim">${esc(t)}</span>`,
-          `<span class="badge" data-tone="muted">evaluated on open</span>`,
-          `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
-            kind,
-          )}">edit</button>`,
-        ]);
-        html += table(['Option', 'Type', 'State', ''], rows);
+      // The options are DERIVED from the project, not hard-coded. Each
+      // one carries its declared type, and the editor may write only the
+      // kinds it can round-trip exactly — the rest are listed with the
+      // reason they are not editable, rather than hidden (report §20.1,
+      // B-45).
+      const all = state.editableOptions ?? [];
+      const filtered = all
+        .filter((o) => matchesFilter(o.path.join('.'), o.type))
+        // The editable ones first, then the rest.
+        .sort((a, b) => {
+          if (a.editable !== b.editable) return a.editable ? -1 : 1;
+          return a.path.join('.').localeCompare(b.path.join('.'));
+        });
+
+      if (all.length === 0) {
+        html +=
+          '<div class="notice" data-kind="unknown">The options have not ' +
+          'been read yet, or the project declares none.</div>';
       }
-      countEl.textContent = `${filtered.length} options`;
+
+      if (state.showTable) {
+        const rows = filtered.slice(0, 500).map((o) => {
+          const p = o.path.join('.');
+          const cell = `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`;
+          const type = `<span class="mono dim">${esc(o.type)}</span>`;
+          if (!o.editable) {
+            return [
+              cell,
+              type,
+              `<span class="dim">${esc(o.reason ?? 'not editable')}</span>`,
+              '<span></span>',
+            ];
+          }
+          return [
+            cell,
+            type,
+            '<span class="badge" data-tone="muted">evaluated on open</span>',
+            `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
+              o.kind ?? 'string',
+            )}">edit</button>`,
+          ];
+        });
+        html += table(['Option', 'Type', 'State', ''], rows);
+        if (filtered.length > rows.length) {
+          html +=
+            `<p class="dim">${filtered.length - rows.length} more ` +
+            'options are not shown. Use the filter to find one.</p>';
+        }
+      }
+      const editableCount = all.filter((o) => o.editable).length;
+      countEl.textContent = `${editableCount} editable of ${all.length} options`;
       break;
     }
 
@@ -1982,6 +2007,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the views report their own absence */
+  }
+
+  try {
+    const editable = await api.editableOptions();
+    state.editableOptions = editable.options as never;
+    render();
+  } catch {
+    /* the view reports its own absence */
   }
 
   try {
