@@ -7,7 +7,7 @@
  * (report Appendix D.1).
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,9 +51,17 @@ export class ExecError extends Error {
  *
  * The host deliberately has no Nix. The project ships a wrapper at
  * `scripts/bin/nix` that forwards into the isolated container, so the
- * tool works without the operator having to modify PATH. An explicit
- * NC_NIX environment variable wins, then the wrapper next to the
- * project, then whatever is on PATH.
+ * tool works without the operator having to modify PATH.
+ *
+ * The order is:
+ *
+ *   1. NC_NIX, if set. This always wins, so an operator can point the
+ *      tool at a specific binary.
+ *   2. NC_NIX_MODE=local, which forces the plain `nix` on PATH. CI uses
+ *      this: it runs inside the Nix container itself and has no
+ *      podman.
+ *   3. The wrapper, when the host has no usable `nix` of its own.
+ *   4. The plain `nix` on PATH.
  */
 let cachedNixPath: string | null | undefined;
 
@@ -66,18 +74,41 @@ export function resolveNix(): string {
     return cachedNixPath;
   }
 
+  // The mode can be set to "local" to use the Nix already on PATH.
+  if (process.env.NC_NIX_MODE === 'local') {
+    cachedNixPath = null;
+    return 'nix';
+  }
+
   // Look for the wrapper relative to the project root. The package lives
   // at <root>/packages/adapter/src, so the wrapper is four levels up.
   const here = dirname(fileURLToPath(import.meta.url));
   const projectRoot = resolve(here, '../../..');
   const wrapper = resolve(projectRoot, 'scripts/bin/nix');
-  if (existsSync(wrapper)) {
+
+  // The wrapper only makes sense when it can actually reach a
+  // container. If podman is unavailable, using the wrapper would fail
+  // with a confusing error, so the local Nix is used instead.
+  if (existsSync(wrapper) && hasPodman()) {
     cachedNixPath = wrapper;
     return cachedNixPath;
   }
 
   cachedNixPath = null;
   return 'nix';
+}
+
+/** Is podman available to run the container? */
+function hasPodman(): boolean {
+  try {
+    const result = spawnSync('podman', ['--version'], {
+      stdio: 'ignore',
+      timeout: 10_000,
+    });
+    return result.status === 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

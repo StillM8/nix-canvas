@@ -46,6 +46,10 @@ jobs:
         experimental-features = nix-command flakes
         allow-import-from-derivation = false
         sandbox = true
+      # CI runs INSIDE the Nix container, so the Nix is already local and
+      # the container wrapper must not be used. The wrapper forwards to
+      # podman, which does not exist here.
+      NC_NIX_MODE: local
     steps:
       # A shell checkout, because actions/checkout needs Node.
       #
