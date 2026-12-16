@@ -18,12 +18,15 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   DEPLOYMENT_SEQUENCE,
   planDeployment,
   revalidatePlan,
 } from '../src/deploy.ts';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 import { PrivilegedExecutor } from '../src/executor.ts';
 
 const TARGET = {
@@ -45,7 +48,10 @@ function goodPlan() {
 
 test('the deployment sequence follows the report order', () => {
   const kinds = DEPLOYMENT_SEQUENCE.map((s) => s.kind);
-  assert.equal(kinds[0], 'validate-schema');
+  // The report's sequence evaluates and BUILDS before anything that
+  // needs a target, so the unprivileged work comes first.
+  assert.equal(kinds[0], 'evaluate');
+  assert.equal(kinds[1], 'build');
   assert.equal(kinds.at(-1), 'commit-or-recover');
   assert.ok(
     kinds.indexOf('activate') < kinds.indexOf('verify'),
@@ -58,6 +64,10 @@ test('the deployment sequence follows the report order', () => {
   assert.ok(
     kinds.indexOf('pin-recovery') < kinds.indexOf('activate'),
     'the recovery closure must be pinned before the activation',
+  );
+  assert.ok(
+    kinds.indexOf('compute-diff') < kinds.indexOf('authorise'),
+    'the differences must be computed before the authorisation',
   );
 });
 
@@ -198,11 +208,75 @@ test('only one controller holds the deployment lease', () => {
   assert.equal(executor.lease.acquire('controller-2').ok, true);
 });
 
+test('the executor builds the toplevel explicitly, not with flake check', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-exec3-'));
+  try {
+    const plan = goodPlan();
+    const executor = new PrivilegedExecutor({
+      root: path.resolve(HERE, '../../../fixtures'),
+      allowBuild: true,
+    });
+    const result = await executor.execute(plan, {
+      revision: 'abc123',
+      sourceHashes: { 'configuration.nix': 'h1' },
+      targetHost: 'localhost',
+    });
+
+    // The build must have run, and the step must say so.
+    const buildStep = result.steps.find((s) => s.kind === 'build');
+    assert.ok(buildStep, 'the build step must be recorded');
+    assert.equal(buildStep?.ok, true, `the build failed: ${buildStep?.detail}`);
+    assert.ok(
+      buildStep?.detail?.includes('output'),
+      `the build step must report its output: ${buildStep?.detail}`,
+    );
+    assert.ok(executor.lastBuild, 'the executor must keep the build result');
+    assert.ok(
+      executor.lastBuild?.unknownEffects.length,
+      'the build must carry the uncharacterised effects',
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a step that needs a target reports that it has none', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-exec4-'));
+  try {
+    const plan = goodPlan();
+    // The root must build, because the build is the first step.
+    const executor = new PrivilegedExecutor({
+      root: path.resolve(HERE, '../../../fixtures'),
+    });
+    const result = await executor.execute(plan, {
+      revision: 'abc123',
+      sourceHashes: { 'configuration.nix': 'h1' },
+      targetHost: 'localhost',
+    });
+    assert.equal(result.ok, false);
+    // The activation is the step that mutates, so it is where the absence
+    // of a target stops the run — and it must say so rather than pretend.
+    const activate = result.steps.find((s) => s.kind === 'activate');
+    assert.ok(activate, 'the activation step must be recorded');
+    assert.equal(activate?.ok, false);
+    assert.ok(
+      activate?.detail?.includes('target') ||
+        activate?.detail?.includes('disabled'),
+      `the activation must say why: ${activate?.detail}`,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('activation is disabled unless it is explicitly enabled', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-exec-'));
   try {
     const plan = goodPlan();
-    const executor = new PrivilegedExecutor({ root: dir });
+    // The root must build, because the build is the first step.
+    const executor = new PrivilegedExecutor({
+      root: path.resolve(HERE, '../../../fixtures'),
+    });
 
     const result = await executor.execute(plan, {
       revision: 'abc123',
@@ -213,11 +287,11 @@ test('activation is disabled unless it is explicitly enabled', async () => {
     assert.equal(result.ok, false);
     assert.ok(result.steps.length > 0, 'the steps must be recorded');
     // The run must have stopped before changing anything, and the failure
-    // must say so.
+    // must say so: it needs a target, or activation is switched off.
     const last = result.steps[result.steps.length - 1];
     assert.equal(last?.ok, false);
     assert.ok(
-      last?.detail?.includes('adapter') || last?.detail?.includes('disabled'),
+      last?.detail?.includes('target') || last?.detail?.includes('disabled'),
       `the failure must say why: ${last?.detail}`,
     );
   } finally {
@@ -225,12 +299,13 @@ test('activation is disabled unless it is explicitly enabled', async () => {
   }
 });
 
-test('the executor reports a missing deployment adapter rather than pretending', async () => {
+test('the executor reports a missing target rather than pretending', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-exec2-'));
   try {
     const plan = goodPlan();
     const executor = new PrivilegedExecutor({
-      root: dir,
+      // The root must build, because the build is the first step.
+      root: path.resolve(HERE, '../../../fixtures'),
       allowActivation: true,
     });
     const result = await executor.execute(plan, {
@@ -239,11 +314,15 @@ test('the executor reports a missing deployment adapter rather than pretending',
       targetHost: 'localhost',
     });
     assert.equal(result.ok, false);
-    const first = result.steps[0];
-    assert.equal(first?.ok, false);
+    // The activation is the step that mutates, so it is where the absence
+    // of a target stops the run — and it must say so rather than pretend.
+    const activate = result.steps.find((s) => s.kind === 'activate');
+    assert.ok(activate, 'the activation step must be recorded');
+    assert.equal(activate?.ok, false);
     assert.ok(
-      first?.detail?.includes('adapter'),
-      `the step must say it needs an adapter: ${first?.detail}`,
+      activate?.detail?.includes('target') ||
+        activate?.detail?.includes('disabled'),
+      `the activation must say why: ${activate?.detail}`,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

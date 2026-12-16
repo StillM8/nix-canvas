@@ -12,3 +12,4 @@ export * from './history.ts';
 export * from './fleet.ts';
 export * from './deploy.ts';
 export * from './executor.ts';
+export * from './deployer.ts';

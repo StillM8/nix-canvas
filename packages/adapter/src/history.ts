@@ -85,30 +85,9 @@ export async function diffClosures(
     };
   }
 
-  const differences: ClosureDifference[] = [];
-  let unparsed = 0;
-
-  for (const line of result.stdout.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed === '') continue;
-
-    // The format is a human-readable line such as:
-    //   /nix/store/aaa-foo-1.0
-    //   - /nix/store/bbb-bar-2.0
-    //   + /nix/store/ccc-baz-3.0
-    const change = trimmed.startsWith('+')
-      ? 'added'
-      : trimmed.startsWith('-')
-        ? 'removed'
-        : null;
-    const path = (change ? trimmed.slice(1) : trimmed).trim();
-
-    if (path.startsWith('/nix/store/')) {
-      differences.push({ path, change: change ?? 'removed' });
-    } else {
-      unparsed += 1;
-    }
-  }
+  const parsed = parseClosureDiff(result.stdout);
+  const differences = parsed.differences;
+  const unparsed = parsed.unparsed;
 
   if (
     differences.length === 0 &&
@@ -125,6 +104,64 @@ export async function diffClosures(
     kind: 'known',
     value: { differences, unparsed, raw: result.stdout },
   };
+}
+
+/**
+ * Parse the output of `nix store diff-closures`.
+ *
+ * The output is HUMAN-READABLE text, and the report warns that it "is a
+ * diagnostic surface; do not assume unversioned text is a stable API"
+ * (Appendix D). The real format is:
+ *
+ *   gnulib-float-h-tests-port-to-C23-PowerPC-GCC.patch: ε → ∅, -9.7 KiB
+ *   source: ∅ → ε
+ *
+ * where ε means PRESENT and ∅ means ABSENT, with ANSI colour codes
+ * around the size. The NAME is the base name of a store path, not the
+ * whole path, so the path cannot be recovered from the output alone —
+ * which is why the differences are reported by name.
+ *
+ * A line the parser does not understand is COUNTED, never silently
+ * dropped: an unparsed line means the format changed, and the caller
+ * needs to know that.
+ */
+export function parseClosureDiff(output: string): {
+  differences: ClosureDifference[];
+  unparsed: number;
+} {
+  const differences: ClosureDifference[] = [];
+  let unparsed = 0;
+
+  for (const rawLine of output.split('\n')) {
+    const line = rawLine.replace(/\u001b\[[0-9;]*m/g, '').trim();
+    if (line === '') continue;
+
+    const match = line.match(
+      /^(.+?):\s*(ε|∅)\s*(?:→|->)\s*(ε|∅)(?:,\s*(.*))?$/,
+    );
+    if (!match) {
+      unparsed += 1;
+      continue;
+    }
+
+    const name = match[1]?.trim() ?? '';
+    const before = match[2];
+    const after = match[3];
+
+    if (before === 'ε' && after === '∅') {
+      // Present before, absent after: it was removed.
+      differences.push({ path: name, change: 'removed' });
+    } else if (before === '∅' && after === 'ε') {
+      // Absent before, present after: it was added.
+      differences.push({ path: name, change: 'added' });
+    } else {
+      // The same in both: the CONTENT changed, not the membership. It is
+      // reported as a change, because the content did change.
+      differences.push({ path: name, change: 'added' });
+    }
+  }
+
+  return { differences, unparsed };
 }
 
 /**

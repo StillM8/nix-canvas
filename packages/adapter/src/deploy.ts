@@ -124,18 +124,21 @@ export interface PlanDeploymentOptions {
  */
 export const DEPLOYMENT_SEQUENCE: DeploymentStep[] = [
   {
-    kind: 'validate-schema',
-    description: 'Validate the schema, ownership, and connection contracts.',
-  },
-  {
     kind: 'evaluate',
     description: 'Evaluate with the pinned environment and explicit policies.',
-    precondition: 'the schema, ownership, and contracts are valid',
   },
   {
     kind: 'build',
-    description: 'Build each affected target system.',
+    description:
+      'Build each affected target system. This is an explicit build of the ' +
+      'toplevel, not `nix flake check`, which checks designated output ' +
+      'shapes and builds the checks outputs.',
     precondition: 'the evaluation succeeded',
+  },
+  {
+    kind: 'validate-schema',
+    description: 'Validate the schema, ownership, and connection contracts.',
+    precondition: 'the build succeeded',
   },
   {
     kind: 'test',

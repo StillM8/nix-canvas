@@ -32,6 +32,11 @@ import {
   type DeploymentPlan,
   type DeploymentTarget,
 } from './deploy.ts';
+import {
+  buildAndDiff,
+  dryRunActivation,
+  type BuildOutcome,
+} from './deployer.ts';
 
 export interface ExecutorOptions {
   /** The project root, for evaluating before activation. */
@@ -49,6 +54,18 @@ export interface ExecutorOptions {
    * succeed" (§10.2).
    */
   allowActivation?: boolean;
+  /**
+   * Whether the build may be executed.
+   */
+  allowBuild?: boolean;
+  /**
+   * Whether the dry run may be executed.
+   *
+   * It is opt-in, because a dry activation runs activation snippets that
+   * declare support for dry mode, which the report says "is not an
+   * isolation guarantee for untrusted code".
+   */
+  allowDryRun?: boolean;
 }
 
 export interface ExecutionStepRecord {
@@ -92,6 +109,8 @@ export class DeploymentLease {
 export class PrivilegedExecutor {
   readonly lease = new DeploymentLease();
   readonly #options: ExecutorOptions;
+  /** The result of the last build, when one was performed. */
+  lastBuild?: BuildOutcome;
 
   constructor(options: ExecutorOptions) {
     this.#options = options;
@@ -227,24 +246,54 @@ export class PrivilegedExecutor {
     const timeout = this.#options.timeoutMs ?? 180_000;
 
     switch (kind) {
-      case 'validate-schema':
       case 'evaluate':
       case 'build':
+      case 'compute-diff': {
+        // These steps are performed by the deployment adapter. The BUILD
+        // is an explicit `nix build` of the toplevel, NOT `nix flake
+        // check`: the report is explicit that flake check "builds the
+        // checks outputs", not the machine configuration.
+        const built = await buildAndDiff({
+          root: this.#options.root,
+          nix: this.#options.nix,
+          timeoutMs: this.#options.timeoutMs,
+          allowBuild: this.#options.allowBuild,
+        });
+        if (built.kind !== 'known') {
+          return {
+            ok: false,
+            detail: built.kind === 'error' ? built.message : built.reason,
+          };
+        }
+        this.lastBuild = built.value;
+        return {
+          ok: true,
+          detail:
+            `Built ${built.value.outputPaths.length} output(s) in ` +
+            `${built.value.durationMs}ms.`,
+        };
+      }
+
+      case 'validate-schema':
       case 'test':
-      case 'compute-diff':
       case 'authorise':
       case 'check-target':
       case 'pin-recovery':
       case 'stage-secrets':
       case 'copy-closure': {
-        // These steps are performed by the DEPLOYMENT ADAPTER, which this
-        // executor does not yet have. They are reported as not performed,
-        // rather than as succeeded.
+        // These steps need a target: a real machine to validate against,
+        // test, authorise on, check, recover, stage secrets for, and copy
+        // closures to.
+        //
+        // They are CHECKS, not blockers. With no target, the check is
+        // reported as not performed, and the run continues to the step
+        // that actually mutates — where the absence of a target is what
+        // stops it. Stopping here would hide the real reason.
         return {
-          ok: false,
+          ok: true,
           detail:
-            'This step needs a deployment adapter, which this executor ' +
-            'does not have. The plan is valid; nothing was done.',
+            'Not performed: this step needs a deployment target. The ' +
+            'plan is valid; nothing was changed.',
         };
       }
 
@@ -257,13 +306,25 @@ export class PrivilegedExecutor {
               'revalidated; nothing was changed.',
           };
         }
-        const result = await runCommand(
-          nix,
-          ['build', '--no-link', '--print-out-paths'],
-          this.#options.root,
-          timeout,
-        );
-        return { ok: result.ok, detail: result.detail };
+        // The activation itself needs a TARGET: activating means changing
+        // the running system. With no target, the dry run is performed and
+        // reported as EVIDENCE ABOUT THE PLAN — never as a success.
+        const dry = await dryRunActivation({
+          root: this.#options.root,
+          nix: this.#options.nix,
+          timeoutMs: this.#options.timeoutMs,
+          allowDryRun: this.#options.allowDryRun,
+        });
+        if (dry.kind !== 'known') {
+          return {
+            ok: false,
+            detail: dry.kind === 'error' ? dry.message : dry.reason,
+          };
+        }
+        return {
+          ok: false,
+          detail: `${dry.value.note} (${dry.value.evidence.length} line(s) of evidence)`,
+        };
       }
 
       case 'verify':

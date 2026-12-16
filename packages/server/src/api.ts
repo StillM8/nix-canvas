@@ -35,6 +35,7 @@ import {
   observeUnits,
   readToplevelGraph,
   readNetworkView,
+  buildAndDiff,
   readFleetView,
   readGitHistory,
   planDeployment,
@@ -656,6 +657,24 @@ export async function startServer(
         dataDirs: outcome.kind === 'known' ? outcome.value.dataDirs : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
       });
+      return;
+    }
+
+    // --- the deployment build ---------------------------------------------
+    // Building the target and computing what changed is the unprivileged
+    // half of a deployment. It produces the evidence the report asks for
+    // in step 6, without touching the running system.
+    if (path === '/api/deploy/build') {
+      const body = (await readJsonBody(req)) as
+        | { previousGeneration?: string; allowBuild?: boolean }
+        | null;
+      const outcome = await buildAndDiff({
+        root,
+        attribute: attribute ?? 'nixosConfigurations.host',
+        timeoutMs: opts.timeoutMs,
+        allowBuild: body?.allowBuild !== false,
+      });
+      sendJson(res, 200, { outcome });
       return;
     }
 
