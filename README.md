@@ -89,17 +89,17 @@ Verified against Nix 2.35.6 and nixpkgs `nixos-26.11` (rev `58ac2f0e…`).
 | Capability detection | Nix version, `nix-command`, `flakes`, `--json-format` support, IFD control, `why-depends` | `probeCapabilities()` |
 | Option inspection | Value, type, default, **every contributing definition with its real source file** | `inspectOption()` |
 | Module import graph | 2153 modules with `key` / `file` / `imports` / `disabled` | `inspectModuleGraph()` |
-| Package scopes | `system-packages` (133), `service-package` (935), `user-packages`, `home-manager`, `local-store` (3304), `current-generation` — each read separately | `readConfigScopes()` |
+| Package scopes | `system-packages` (134), `service-package` (935), `user-packages`, `home-manager`, `dev-environment` (4), `historical-generation`, `local-store` (4680), `current-generation` — each read separately | `readConfigScopes()` |
 | Generations | Profile generations and their store paths | `inspectGenerations()` |
 | Store closure | `nix path-info --json-format 2`, with base-name keys rejoined to full paths | `inspectClosure()` |
 | "Why is this here?" | `nix why-depends --precise` with the referencing file and byte excerpt | `inspectWhyDepends()` |
-| **Build graph** | 3733 derivations of the system's toplevel, with inputs and outputs. The JSON format is detected, not assumed | `readToplevelGraph()` |
+| **Build graph** | The derivations of the system's toplevel, with inputs and outputs. The JSON format is detected, not assumed | `readToplevelGraph()` |
 | **Network** | Declared interfaces, listeners (with their owning service) and firewall policies | `readNetworkView()` |
 | **Storage** | Declared volumes and devices | `readStorageView()` |
-| **Security** | 47 identities, the privilege grants, and the secret **references** — never their values | `readSecurityView()` |
+| **Security** | The declared identities, the privilege grants, and the secret **references** — never their values | `readSecurityView()` |
 | **Change/history** | Source history from git, the working tree status, and the rollout state from the job journal | `readGitHistory()`, `readWorkingTree()` |
 | **Fleet** | The machines the flake declares, with their roles and tags. No fleet tool required | `readFleetView()` |
-| **Runtime observation** | 467 units from the host's systemd, with a timestamp, freshness and scope | `observeUnits()` |
+| **Runtime observation** | The host's systemd units, with a timestamp, freshness and scope. The count depends on the host | `observeUnits()` |
 | **Source-preserving parser** | Exact source spans for every assignment; managed vs source-owned classification | `parseNixFile()` |
 | **Surgical edit engine** | Replaces one value span; every other byte survives. Refuses stale edits and source-owned regions | `applyEdit()` |
 | **Plan → review → apply** | A plan carries a digest; applying is authorised by the digest and cannot be replayed | `planner.ts` |
@@ -113,12 +113,13 @@ node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
 # → http://127.0.0.1:8477
 ```
 
-Twelve views — **Machine**, **Fleet**, **Packages**, **Modules**, **Options**, **Store**,
+Thirteen views — **Machine**, **Fleet**, **Packages**, **Modules**, **Options**, **Store**,
 **Network**, **Storage**, **Security**, **Build**, **Runtime**, **Generations**, **Change**
 — each with a canvas *and* a table, because the report requires "a table/tree alternative
 to every graph" (§7.3).
 
-That is every view family the report's §7.1 table lists. Selecting a node opens an inspector with
+That covers all eleven view families the report's §7.1 table lists, plus **Store** and
+**Generations**, which the report folds into its Packages row. Selecting a node opens an inspector with
 the effective value, the type, the default, the definitions attributed to real files, and
 a plain-text relationships list — the accessible equivalent of the canvas (§7.2).
 
@@ -190,18 +191,18 @@ to be relied on to manage a real machine.
 | Inspection never builds | ✅ Asserted by a test that diffs the store's built outputs — and a negative control proves the test can detect a real build |
 | Survives concurrent use | ✅ Requests are coalesced and cached (20 parallel identical requests: 1.85s, not 72s) |
 | Survives a controller restart | ✅ SQLite journal; interrupted jobs become `unknown`, not "failed" |
-| Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI can edit scalar options. |
+| Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI edits strings, integers, booleans and lists of integers. |
 | **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
 | **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
 | **Deploys / activates** | ❌ **Not implemented.** No `nixos-rebuild` anywhere in the code |
 | **Authentication** | ❌ **None.** Binds `127.0.0.1` only, with no auth at all |
-| **Fleet / multi-host** | ❌ One machine, one flake attribute |
-| **Secrets** | ❌ No backend. No plaintext handling exists, but nothing is secret-aware yet |
-| **Package scopes** | ⚠️ **8 of the report's 11.** `profile` (imperative), `build-closure` and `external` (OCI, Flatpak, language packages) are not read |
-| **Build graph** | ✅ 3733 derivations of the toplevel, with inputs and outputs |
+| **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |
+| **Secrets** | ⚠️ Secret REFERENCES are read and their values are never read. **No secret backend**: nothing is provisioned or rotated. |
+| **Package scopes** | ⚠️ **8 of the report's 11.** `profile` (imperative), `build-closure` and `external` (OCI, Flatpak, language packages) are not read. The store and profile counts grow as the store grows, so the numbers here are a snapshot |
+| **Build graph** | ✅ The derivations of the toplevel, with inputs and outputs |
 | **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
 | **Declared vs observed** | ✅ The network, storage and security views say plainly what they cannot tell |
-| **The report's view families** | ✅ All twelve of §7.1 are implemented |
+| **The report's view families** | ✅ All eleven of §7.1 are implemented, plus Store and Generations |
 | **CI** | ✅ Two jobs, green on every push |
 | **Version control** | ✅ Git, on GitHub |
 | **Licence** | ✅ MIT |
@@ -215,14 +216,18 @@ This is the report's **Gate 1**, plus the core of **Gate 2**.
 Gate 1 asks for "all selected package/profile/closure scopes; module/option inspection;
 source links; generations; truthful runtime freshness". The inspector does the module and
 option inspection, the generations, the source attribution, the truthful-outcome
-discipline, and most of the package scopes — but **not** runtime freshness, because
-there is no runtime observer at all, and **not** all the package scopes.
+discipline, eight of the eleven package scopes, and runtime freshness — the host's
+systemd is observed with a timestamp, a freshness and a scope, and **no health claim is
+ever made**, because no health probe is run.
 
 Gate 2 asks for controlled editing with revision revalidation. The machinery is there and
 tested: a real parser with exact source spans, an edit engine that touches one value and
 nothing else, stale-edit refusal, and a digest-bound plan → review → apply cycle. What
 is **not** there is deployment. An edit changes a source file; nothing rebuilds or
 activates it.
+
+Gate 3 — a real connection, with credentials, private routing and readiness — has not
+been started. It is the highest-risk piece of the report and it should not be rushed.
 
 The safe way to use it today is on a **throwaway NixOS VM**: it will edit a
 configuration file, and you decide whether to run `nixos-rebuild` yourself.
