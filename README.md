@@ -9,9 +9,11 @@
 
 Built from the architecture in *A Visual Control Plane for Nix and NixOS* (the research
 report in [`docs/research-report.md`](docs/research-report.md), also included as a PDF in
-[`docs/research-report.pdf`](docs/research-report.pdf)). This repository implements the
-report's **Gate 1** — a truthful, read-only inspector — with the groundwork for Gate 2
-(controlled editing) already in place.
+[`docs/research-report.pdf`](docs/research-report.pdf)).
+
+This repository implements the report's **Gate 1** (a truthful inspector) and the core of
+**Gate 2** (controlled editing): a source-preserving parser, a surgical edit engine, and a
+plan → review → apply cycle bound to a content digest.
 
 ---
 
@@ -87,24 +89,48 @@ Verified against Nix 2.35.6 and nixpkgs `nixos-26.11` (rev `58ac2f0e…`).
 | Capability detection | Nix version, `nix-command`, `flakes`, `--json-format` support, IFD control, `why-depends` | `probeCapabilities()` |
 | Option inspection | Value, type, default, **every contributing definition with its real source file** | `inspectOption()` |
 | Module import graph | 2153 modules with `key` / `file` / `imports` / `disabled` | `inspectModuleGraph()` |
-| Package inventory | 133 packages in the `system-packages` scope, each with name and version | `inspectPackages()` |
+| Package scopes | `system-packages` (133), `service-package` (935), `user-packages`, `home-manager`, `local-store` (3304), `current-generation` — each read separately | `readConfigScopes()` |
 | Generations | Profile generations and their store paths | `inspectGenerations()` |
 | Store closure | `nix path-info --json-format 2`, with base-name keys rejoined to full paths | `inspectClosure()` |
 | "Why is this here?" | `nix why-depends --precise` with the referencing file and byte excerpt | `inspectWhyDepends()` |
+| **Source-preserving parser** | Exact source spans for every assignment; managed vs source-owned classification | `parseNixFile()` |
+| **Surgical edit engine** | Replaces one value span; every other byte survives. Refuses stale edits and source-owned regions | `applyEdit()` |
+| **Plan → review → apply** | A plan carries a digest; applying is authorised by the digest and cannot be replayed | `planner.ts` |
 | Durable job journal | SQLite-backed, survives restart, interrupted jobs become `unknown` (not "failed") | `JobJournal` |
-| Web UI | 5 views, canvas **and** table for every view, keyboard-navigable nodes, text relationships list | verified in headless Chromium |
+| Web UI | 6 views, canvas **and** table for every view, keyboard-navigable nodes, text relationships list, change review | verified in headless Chromium |
 
 ### The UI
 
 ```
-http://127.0.0.1:8477/
+node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
+# → http://127.0.0.1:8477
 ```
 
-Five views — **Machine**, **Packages**, **Modules**, **Options**, **Generations** — each
-with a canvas *and* a table, because the report requires "a table/tree alternative to
-every graph" (§7.3). Selecting a node opens an inspector with the effective value, the
-type, the default, the definitions attributed to real files, and a plain-text
-relationships list — the accessible equivalent of the canvas (§7.2).
+Six views — **Machine**, **Packages**, **Modules**, **Options**, **Store**,
+**Generations** — each with a canvas *and* a table, because the report requires "a
+table/tree alternative to every graph" (§7.3). Selecting a node opens an inspector with
+the effective value, the type, the default, the definitions attributed to real files, and
+a plain-text relationships list — the accessible equivalent of the canvas (§7.2).
+
+### Editing
+
+The Options view has an edit button on every editable option. An edit never writes
+directly:
+
+1. The client asks the server for the file's current hash.
+2. It requests a **plan** — a diff, the new content, and a digest.
+3. The user reviews the diff in the change-review panel.
+4. Applying quotes the **digest**, so an approval granted for one change cannot be
+   spent on another.
+
+Before anything is written, every file is revalidated against the plan's hashes. If
+another editor, CLI, or agent changed the source in the meantime, the whole apply is
+refused — not half of it. A spent plan cannot be replayed.
+
+The managed subset is small and stated: literal scalars, literal lists, and attribute
+paths as segments. Anything else — a `with`, a `let`, a lambda, a string with an
+interpolation — is **source-owned**: it is shown, it is preserved byte for byte, and it
+refuses structural editing rather than being flattened to its evaluated value.
 
 ---
 
@@ -149,34 +175,43 @@ to be relied on to manage a real machine.
 |---|---|
 | Reads a real Nix correctly | ✅ Verified against Nix 2.35.6, nixpkgs `nixos-26.11` |
 | Never renders absence as presence | ✅ Enforced by the `Outcome<T>` type; no bare booleans in the API |
-| Inspection never builds | ✅ Asserted by a test that diffs the store's built outputs |
+| Inspection never builds | ✅ Asserted by a test that diffs the store's built outputs — and a negative control proves the test can detect a real build |
 | Survives concurrent use | ✅ Requests are coalesced and cached (20 parallel identical requests: 1.85s, not 72s) |
 | Survives a controller restart | ✅ SQLite journal; interrupted jobs become `unknown`, not "failed" |
-| **Edits configuration** | ❌ **Not implemented.** Gate 2 |
+| Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI can edit scalar options. |
+| **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
+| **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
 | **Deploys / activates** | ❌ **Not implemented.** No `nixos-rebuild` anywhere in the code |
 | **Authentication** | ❌ **None.** Binds `127.0.0.1` only, with no auth at all |
 | **Fleet / multi-host** | ❌ One machine, one flake attribute |
-| **Secrets** | ❌ No backend; no plaintext handling exists because nothing is written |
-| **Full package scopes** | ⚠️ **2 of the report's 11.** The UI states the gap rather than implying completeness |
-| **CI, linting, formatting** | ❌ None configured |
-| **Version control** | ❌ **Not a git repository.** No history, no branches, no remote |
-| **Licence** | ❌ None |
+| **Secrets** | ❌ No backend. No plaintext handling exists, but nothing is secret-aware yet |
+| **Package scopes** | ⚠️ **6 of the report's 11.** `profile`, `dev-environment`, `build-closure`, `historical-generation`, `external` are not read |
+| **Runtime freshness** | ❌ No runtime observer. Only what Nix itself reports, which is always current |
+| **The report's other view families** | ❌ Fleet, Build, Network, Storage, Security, Runtime, Change/history are not implemented |
+| **CI** | ✅ Two jobs, green on every push |
+| **Version control** | ✅ Git, on GitHub |
+| **Licence** | ✅ MIT |
+| **Lint / format** | ❌ None configured |
 | **Performance at scale** | ❌ Unmeasured. The report's §18.3 benchmark fixtures were never built |
 
 ### The honest summary
 
-This is roughly the report's **Gate 1**: *"Build an excellent inspector. One machine; all
-selected package/profile/closure scopes; module/option inspection; source links;
-generations; truthful runtime freshness."*
+This is the report's **Gate 1**, plus the core of **Gate 2**.
 
-It does the module/option inspection, the generations, the truthful-outcome discipline,
-and the source attribution. It does **not** do all the package scopes, and it does not
-do runtime freshness at all (there is no runtime observer — only what Nix itself
-reports).
+Gate 1 asks for "all selected package/profile/closure scopes; module/option inspection;
+source links; generations; truthful runtime freshness". The inspector does the module and
+option inspection, the generations, the source attribution, the truthful-outcome
+discipline, and most of the package scopes — but **not** runtime freshness, because
+there is no runtime observer at all, and **not** all the package scopes.
 
-The safe way to use it today is as a **read-only lens on a throwaway NixOS VM or a
-NixOS machine you are willing to look at without changing**. It cannot change
-anything, which is both its main limitation and the reason it is safe.
+Gate 2 asks for controlled editing with revision revalidation. The machinery is there and
+tested: a real parser with exact source spans, an edit engine that touches one value and
+nothing else, stale-edit refusal, and a digest-bound plan → review → apply cycle. What
+is **not** there is deployment. An edit changes a source file; nothing rebuilds or
+activates it.
+
+The safe way to use it today is on a **throwaway NixOS VM**: it will edit a
+configuration file, and you decide whether to run `nixos-rebuild` yourself.
 
 ---
 
@@ -184,18 +219,17 @@ anything, which is both its main limitation and the reason it is safe.
 
 Roughly in order of risk:
 
-1. **Put it in git.** Everything else is easier to change safely once there is history.
-2. **Gate 2: controlled editing**, with the report's revision/hash revalidation so a
-   stale edit cannot overwrite newer source. Nothing is written today, so there is no
-   blast radius — adding writes without that machinery would create one.
-3. **A deployment adapter** behind the report's privilege separation, with the
-   plan-digest binding and the target-side watchdog. This is the highest-risk work
-   in the project and should not be rushed.
-4. **Authentication**, before the server is ever bound to anything but loopback.
-5. **The remaining package scopes**, and a **runtime observer** with honest freshness
+1. **A deployment adapter** behind the report's privilege separation, with the
+   plan-digest binding, the deployment lease, and the target-side watchdog. This is the
+   highest-risk work in the project and should not be rushed.
+2. **Authentication**, before the server is ever bound to anything but loopback.
+3. **The remaining package scopes** and a **runtime observer** with honest freshness
    timestamps — the report is explicit that "no observation must never be rendered as
    healthy".
-6. **CI, linting, a licence**, and the report's §18.3 performance fixtures.
+4. **The remaining view families**, which need the runtime observer to be meaningful.
+5. **Lint, format, and the report's §18.3 performance fixtures.**
+6. **Editing beyond scalar options**: lists, attribute sets, and submodule members all
+   need their own managed-syntax rules before they can be edited structurally.
 
 ---
 
