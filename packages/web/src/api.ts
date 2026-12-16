@@ -191,6 +191,25 @@ export const api = {
       limits: string[];
     }>('/api/storage'),
 
+  /**
+   * The external installations scope.
+   *
+   * These are installed by OTHER managers, so the scope says where an
+   * edit to each would belong rather than offering to edit them.
+   */
+  external: () =>
+    getJson<{
+      outcome: Outcome<unknown>;
+      managers: Array<{
+        kind: 'oci' | 'flatpak' | 'npm' | 'pip' | 'cargo' | 'gem';
+        command: string;
+        available: boolean;
+        packages: PackageRef[];
+        editBelongs: string;
+        reason?: string;
+      }>;
+    }>('/api/external'),
+
   /** The layout: where nodes are drawn. Purely visual. */
   layout: () =>
     getJson<{

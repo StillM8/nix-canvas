@@ -36,6 +36,7 @@ import {
   readToplevelGraph,
   readNetworkView,
   buildAndDiff,
+  readExternalScope,
   readFleetView,
   readGitHistory,
   planDeployment,
@@ -676,6 +677,20 @@ export async function startServer(
         allowBuild: body?.allowBuild !== false,
       });
       sendJson(res, 200, { outcome });
+      return;
+    }
+
+    // --- the external installations scope ----------------------------------
+    // These are installed by OTHER managers, so the scope says where an
+    // edit to each would belong rather than offering to edit them.
+    if (path === '/api/external') {
+      const outcome = await cached('external', () =>
+        readExternalScope({ timeoutMs: 20_000 }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        managers: outcome.kind === 'known' ? outcome.value.managers : [],
+      });
       return;
     }
 

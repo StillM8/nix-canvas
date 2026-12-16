@@ -101,6 +101,16 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  externalInfo: {
+    managers: Array<{
+      kind: string;
+      command: string;
+      available: boolean;
+      packages: PackageRef[];
+      editBelongs: string;
+      reason?: string;
+    }>;
+  } | null;
   fleetInfo: {
     limits: string[];
     machines: Array<{
@@ -267,6 +277,7 @@ const state: State = {
   securityInfo: null,
   historyInfo: null,
   fleetInfo: null,
+  externalInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -854,6 +865,46 @@ function render(): void {
           `${esc(o.message ?? o.reason ?? 'package inventory unavailable')}</div>`;
       }
       if (state.showGraph) {
+        // The EXTERNAL INSTALLATIONS scope: packages installed by other
+        // managers. They are a separate scope (report §6.1), and an edit
+        // to one belongs to its own manager — so the scope says where,
+        // rather than offering to edit.
+        const external = state.externalInfo;
+        if (external) {
+          const withPackages = external.managers.filter(
+            (m) => m.packages.length > 0,
+          );
+          if (external.managers.length > 0) {
+            html +=
+              '<div class="notice" data-kind="known"><strong>external installations</strong> — ' +
+              'installed by other managers, not by the Nix configuration. ' +
+              'An edit to one of these belongs to its own manager, or to an ' +
+              'explicit migration into Nix.</div>';
+
+            for (const manager of external.managers) {
+              if (manager.available) continue;
+              html +=
+                `<div class="notice" data-kind="unknown"><strong>${esc(manager.command)}</strong> — ` +
+                `${esc(manager.reason ?? 'not available on this host')}</div>`;
+            }
+
+            if (withPackages.length > 0) {
+              const rows = withPackages.flatMap((manager) =>
+                manager.packages.map((p) => [
+                  `<span class="cell-name">${esc(p.name)}</span>`,
+                  `<span class="mono dim">${esc(p.version ?? '')}</span>`,
+                  `<span class="mono">${esc(manager.command)}</span>`,
+                  `<span class="dim">${esc(manager.editBelongs)}</span>`,
+                ]),
+              );
+              html += table(
+                ['Package', 'Version', 'Manager', 'An edit belongs to'],
+                rows,
+              );
+            }
+          }
+        }
+
         // Packages as a graph: scope -> package.
         const byScope = new Map<string, PackageRef[]>();
         for (const p of filtered) {
@@ -1931,6 +1982,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the views report their own absence */
+  }
+
+  try {
+    const external = await api.external();
+    state.externalInfo = external as never;
+    render();
+  } catch {
+    /* the view reports its own absence */
   }
 
   try {

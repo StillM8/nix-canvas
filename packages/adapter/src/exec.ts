@@ -143,17 +143,25 @@ export function run(
           (error as NodeJS.ErrnoException & { killed?: boolean }).killed ===
             true;
 
-        // A missing working directory makes spawn fail with ENOENT before
-        // the process ever runs, and the message says nothing useful. Turn
-        // it into an explicit, actionable outcome.
+        // ENOENT from `spawn` means EITHER the working directory does not
+        // exist OR the binary does not exist. The two must be told apart,
+        // because the fix is different: one is a bad path, the other is a
+        // missing tool.
+        //
+        // The binary is checked first, because a missing binary is the
+        // more likely case and the more important one: it means the
+        // manager is not installed, not that the directory is wrong.
         if (
           error != null &&
           (error as NodeJS.ErrnoException).code === 'ENOENT'
         ) {
+          const binaryMissing = !existsSync(file);
           resolve({
             ok: false,
             stdout: '',
-            stderr: `Working directory does not exist: ${opts.cwd}`,
+            stderr: binaryMissing
+              ? `The command is not installed: ${file}`
+              : `Working directory does not exist: ${opts.cwd}`,
             code: null,
             timedOut: false,
             durationMs,
