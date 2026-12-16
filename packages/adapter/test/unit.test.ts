@@ -81,6 +81,19 @@ test('toOptionValue keeps a dotted key intact inside a set', () => {
   assert.equal(Object.keys(result.value).length, 1);
 });
 
+test('an unreachable Nix is its own category', () => {
+  // The Nix could not be reached at all. That is a DIFFERENT fact from
+  // "the evaluation failed", and the UI must be able to say so.
+  assert.equal(
+    classifyNixError(
+      'exec sessions on running containers: container state improper',
+    ),
+    'unreachable',
+  );
+  assert.equal(classifyNixError('spawn nix ENOENT'), 'unreachable');
+  assert.equal(classifyNixError('sh: nix: command not found'), 'unreachable');
+});
+
 test('classifyNixError maps stderr onto stable categories', () => {
   assert.equal(classifyNixError('error: timeout'), 'timeout');
   assert.equal(classifyNixError("option `x' does not exist"), 'not-found');

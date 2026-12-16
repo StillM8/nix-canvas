@@ -84,6 +84,8 @@ export type ErrorCategory =
   | 'permission-denied'
   | 'network'
   | 'parse-failed'
+  /** The Nix could not be reached at all: not installed, not running. */
+  | 'unreachable'
   | 'internal';
 
 /** An option value as evaluated by Nix. */

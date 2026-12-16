@@ -115,21 +115,30 @@ export async function startServer(
 ): Promise<NixCanvasServer> {
   const root = resolve(opts.root);
 
-  // The project root must be reachable from where Nix runs. When the
-  // project lives outside the container's mount, it is not, and every
-  // evaluation would fail with a confusing "chdir" error. This is checked
-  // once, at startup, and reported plainly.
+  // The project root must be reachable from where Nix runs, and Nix must
+  // actually be there. When either is not the case, every evaluation would
+  // fail with a confusing error. This is checked once, at startup, and
+  // reported plainly — the report's rule that "no observation must never
+  // be rendered as healthy" applies to the controller too.
   const rootCheck = await run('nix', ['path-info', '--all'], {
     cwd: root,
-    timeoutMs: 30_000,
+    timeoutMs: 60_000,
     maxBuffer: 1024,
   });
-  if (!rootCheck.ok && /No such file|chdir/i.test(rootCheck.stderr)) {
-    console.warn(
-      `[nixcanvas] The project root ${root} is not reachable from where Nix ` +
-        'runs. Every evaluation will fail. Point the server at a directory ' +
-        'the Nix environment can see.',
-    );
+  if (!rootCheck.ok) {
+    const detail = rootCheck.stderr.split('\n')[0] ?? 'unknown error';
+    if (/No such file|chdir/i.test(detail)) {
+      console.warn(
+        `[nixcanvas] The project root ${root} is not reachable from where ` +
+          'Nix runs. Every evaluation will fail. Point the server at a ' +
+          'directory the Nix environment can see.',
+      );
+    } else {
+      console.warn(
+        `[nixcanvas] Nix could not be reached: ${detail}. The inspector ` +
+          'will report the absence rather than an empty result.',
+      );
+    }
   }
   const attribute = opts.attribute ?? 'nixosConfigurations.host';
   const journalPath =

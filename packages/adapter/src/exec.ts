@@ -226,6 +226,21 @@ export async function runOrThrow(
 export function classifyNixError(stderr: string): ErrorCategory {
   const s = stderr.toLowerCase();
   if (s.includes('timed out') || s.includes('timeout')) return 'timeout';
+  // The Nix could not be reached: the binary is missing, or the
+  // container that holds it is not running. This is a DIFFERENT fact from
+  // "the evaluation failed", and the UI should be able to say so.
+  if (
+    s.includes('cannot reach') ||
+    s.includes('exec sessions on running containers') ||
+    s.includes('container state improper') ||
+    s.includes('no such file or directory') ||
+    s.includes('command not found') ||
+    s.includes('is not available') ||
+    s.includes('failed to spawn') ||
+    // `execFile` reports a missing binary as ENOENT.
+    s.includes('enoent')
+  )
+    return 'unreachable';
   if (s.includes('does not exist') || s.includes('not found'))
     return 'not-found';
   if (s.includes('permission denied') || s.includes('access denied'))

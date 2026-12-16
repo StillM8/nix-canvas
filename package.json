@@ -29,7 +29,8 @@
     "benchmark": "PATH=\"$PWD/scripts/bin:$PATH\" node scripts/benchmark.ts",
     "build": "node scripts/build.ts",
     "build:check": "npm run build && npm run verify:build",
-    "verify:build": "node scripts/verify-build.ts"
+    "verify:build": "node scripts/verify-build.ts",
+    "verify:build:no-eval": "NC_SKIP_EVAL=1 node scripts/verify-build.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

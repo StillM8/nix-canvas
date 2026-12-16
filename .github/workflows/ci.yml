@@ -67,7 +67,7 @@ jobs:
         run: npm run build
 
       - name: Verify the build actually works
-        run: npm run verify:build
+        run: npm run verify:build:no-eval
 
       - name: Upload the build output
         uses: actions/upload-artifact@v4
@@ -129,13 +129,18 @@ jobs:
       - name: Run the test suite
         run: npm test
 
-      - name: Upload the job journal
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-journal
-          path: nixcanvas/fixtures/.nixcanvas/
-          if-no-files-found: ignore
+      # The BUILD is verified HERE, where there is a Nix to evaluate with.
+      # The build job on plain Ubuntu checks everything except the
+      # evaluation.
+      - name: Build and verify, including the evaluation
+        run: |
+          npm run build
+          npm run verify:build
+
+      # NOTE: the job journal is NOT uploaded. `actions/upload-artifact`
+      # is a JavaScript action, and the Nix image has no Node — which is
+      # the whole reason this job checks out with plain git. The journal is
+      # a development convenience, not part of the check.
 
   # The performance fixtures, measured on a real machine. The report says
   # "Before publishing performance promises, benchmark representative

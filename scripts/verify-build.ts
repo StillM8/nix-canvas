@@ -102,11 +102,23 @@ try {
     'the package inventory is served',
     apiRes.status === 200 && Array.isArray(apiBody.packages),
   );
-  check(
-    'the evaluation produced a real answer',
-    apiBody.outcome?.kind === 'known',
-    `outcome was ${apiBody.outcome?.kind}`,
-  );
+
+  // The EVALUATION is only checked where there is a Nix to evaluate with.
+  // The build job runs on plain Ubuntu, which has none: the adapter
+  // reports the absence honestly rather than pretending. The Nix job
+  // checks the evaluation itself.
+  if (process.env.NC_SKIP_EVAL !== '1') {
+    check(
+      'the evaluation produced a real answer',
+      apiBody.outcome?.kind === 'known',
+      `outcome was ${apiBody.outcome?.kind}`,
+    );
+  } else {
+    console.log(
+      '  – the evaluation is not checked here (no Nix on this runner); ' +
+        'the Nix job checks it.',
+    );
+  }
 
   // The API, WITHOUT the token: the authentication must still hold.
   const noToken = await fetch(`http://127.0.0.1:${port}/api/packages`);
