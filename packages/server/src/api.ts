@@ -24,6 +24,9 @@ import {
   inspectPackages,
   inspectProject,
   probeCapabilities,
+  readConfigScopes,
+  readCurrentGeneration,
+  readLocalStore,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -225,12 +228,51 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     }
 
     // --- packages --------------------------------------------------------
+    // The SCOPES are returned separately, because there is no single
+    // universal "installed packages" list (report §6.1). A scope that
+    // could not be read carries the reason, so it is never mistaken for
+    // a scope with no packages.
     if (path === '/api/packages') {
       const outcome = await cached('packages', () => inspectPackages(inspectOpts));
+      const scopeResults = await cached('scopes', () =>
+        readConfigScopes({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+
       sendJson(res, 200, {
         packages: outcome.kind === 'known' ? outcome.value.packages : [],
         scopes: outcome.kind === 'known' ? outcome.value.scopes : [],
+        // The scope breakdown, with its own reasons.
+        scopeDetails: scopeResults,
         outcome,
+      });
+      return;
+    }
+
+    // --- the store --------------------------------------------------------
+    if (path === '/api/store') {
+      const generation = await cached('generation', () =>
+        readCurrentGeneration({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      const store = await cached('store', () =>
+        readLocalStore({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+
+      sendJson(res, 200, {
+        generation,
+        objects: store.kind === 'known' ? store.value : [],
+        outcome: store,
       });
       return;
     }

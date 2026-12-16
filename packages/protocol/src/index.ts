@@ -148,16 +148,25 @@ export interface PackageRef {
   reason?: string;
 }
 
-/** Package scopes, kept separate because there is no single universal list. */
+/**
+ * Package scopes.
+ *
+ * These are kept separate because there is NO single universal "installed
+ * packages" list (report §6.1). A scope that could not be read is
+ * reported as unsupported, never merged into another scope and never
+ * presented as empty.
+ */
 export type PackageScope =
   | 'system-packages' // environment.systemPackages
   | 'service-package' // package chosen by an enabled service
-  | 'user-packages' // user-level packages
+  | 'user-packages' // per-user NixOS packages (users.users.<name>.packages)
   | 'home-manager' // Home Manager environment
   | 'profile' // an imperative profile
   | 'dev-environment' // a devShell
   | 'system-closure' // reachable from the selected generation
   | 'build-closure' // needed to build the target
+  | 'historical-generation' // objects retained by older profiles
+  | 'local-store' // every store object present, rooted or not
   | 'external'; // installed by another package manager
 
 /** A realised store object. */

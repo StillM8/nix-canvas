@@ -15,7 +15,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p packages/protocol/tsconfig.json && tsc --noEmit -p packages/adapter/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
-    "test": "if [ \"$NC_NIX_MODE\" != \"local\" ]; then PATH=\"$PWD/scripts/bin:$PATH\"; export PATH; fi; node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts packages/server/test/planner.test.ts",
+    "test": "if [ \"$NC_NIX_MODE\" != \"local\" ]; then PATH=\"$PWD/scripts/bin:$PATH\"; export PATH; fi; node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts packages/adapter/test/scopes.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts packages/server/test/planner.test.ts",
     "test:unit": "node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts",
     "test:integration": "node --test packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts",
     "test:server": "node --test packages/server/test/api.test.ts packages/server/test/planner.test.ts",
