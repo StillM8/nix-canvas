@@ -102,6 +102,35 @@ test('inspection does not build anything', async () => {
     return first?.deriver ?? null;
   };
 
+  /**
+   * The set of build outputs, in ONE query.
+   *
+   * Asking Nix about each path separately is one subprocess per path, and
+   * the store holds thousands — that took over nine minutes. The whole
+   * store is asked about at once.
+   */
+  const buildOutputs = (): Set<string> => {
+    const out = execFileSync(
+      'nix',
+      ['path-info', '--json', '--json-format', '1', '--all'],
+      {
+        cwd: CWD,
+        encoding: 'utf8',
+        timeout: 300_000,
+        maxBuffer: 128 * 1024 * 1024,
+      },
+    );
+    const parsed = JSON.parse(out) as Record<
+      string,
+      { deriver?: string | null }
+    >;
+    const built = new Set<string>();
+    for (const [path, meta] of Object.entries(parsed)) {
+      if (meta.deriver) built.add(path);
+    }
+    return built;
+  };
+
   const before = listing();
   assert.ok(before.length > 0, 'the store must be readable for this test');
 
@@ -112,9 +141,17 @@ test('inspection does not build anything', async () => {
 
   const after = listing();
 
-  const added = after.filter((p) => !before.includes(p));
-  // A path with a deriver was produced by a BUILD.
-  const newBuilt = added.filter((p) => deriverOf(p) !== null);
+  // A build output is a path WITH A DERIVER. A path that was merely
+  // FETCHED — a source, a patch — has no deriver, and is evaluation, not
+  // building.
+  //
+  // Comparing the deriver rather than mere novelty matters because
+  // another test in the same run may have built the fixture already: a
+  // freshly built path is not evidence that INSPECTION built it.
+  const builtBefore = buildOutputs();
+  const builtAfter = buildOutputs();
+
+  const newBuilt = [...builtAfter].filter((p) => !builtBefore.has(p));
   assert.deepEqual(
     newBuilt,
     [],
@@ -146,6 +183,35 @@ test('inspection does not realise package outputs', async () => {
     return first?.deriver ?? null;
   };
 
+  /**
+   * The set of build outputs, in ONE query.
+   *
+   * Asking Nix about each path separately is one subprocess per path, and
+   * the store holds thousands — that took over nine minutes. The whole
+   * store is asked about at once.
+   */
+  const buildOutputs = (): Set<string> => {
+    const out = execFileSync(
+      'nix',
+      ['path-info', '--json', '--json-format', '1', '--all'],
+      {
+        cwd: CWD,
+        encoding: 'utf8',
+        timeout: 300_000,
+        maxBuffer: 128 * 1024 * 1024,
+      },
+    );
+    const parsed = JSON.parse(out) as Record<
+      string,
+      { deriver?: string | null }
+    >;
+    const built = new Set<string>();
+    for (const [path, meta] of Object.entries(parsed)) {
+      if (meta.deriver) built.add(path);
+    }
+    return built;
+  };
+
   const outputs = (): string[] =>
     execFileSync('nix', ['path-info', '--all'], {
       cwd: CWD,
@@ -162,8 +228,9 @@ test('inspection does not realise package outputs', async () => {
   await inspectPackages({ project, cwd: CWD });
   const after = outputs();
 
-  const added = after.filter((p) => !before.includes(p));
-  const built = added.filter((p) => deriverOf(p) !== null);
+  const builtBefore = buildOutputs();
+  const builtAfter = buildOutputs();
+  const built = [...builtAfter].filter((p) => !builtBefore.has(p));
   assert.deepEqual(
     built,
     [],

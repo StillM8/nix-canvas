@@ -665,9 +665,10 @@ export async function startServer(
     // half of a deployment. It produces the evidence the report asks for
     // in step 6, without touching the running system.
     if (path === '/api/deploy/build') {
-      const body = (await readJsonBody(req)) as
-        | { previousGeneration?: string; allowBuild?: boolean }
-        | null;
+      const body = (await readJsonBody(req)) as {
+        previousGeneration?: string;
+        allowBuild?: boolean;
+      } | null;
       const outcome = await buildAndDiff({
         root,
         attribute: attribute ?? 'nixosConfigurations.host',
