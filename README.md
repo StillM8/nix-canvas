@@ -330,6 +330,40 @@ The harness measures time to first useful view, complete inventory, and incremen
 evaluation. A fixture that could not be measured says so rather than being skipped
 quietly.
 
+## Building and CI
+
+The project runs from source with no build step, because Node executes TypeScript
+natively. There is nevertheless a real build, for two reasons the typecheck cannot
+cover:
+
+- `tsc --noEmit` never resolves the **emitted** import specifiers, so a broken
+  import rewrite passes the typecheck and fails at runtime.
+- The build produces the distributable: plain JavaScript with type declarations.
+
+```bash
+npm run build            # compile to dist/, with declarations and source maps
+npm run verify:build     # START the built server and check it actually works
+```
+
+The verification starts the built server and checks that it serves the page,
+evaluates Nix, and still refuses a request with no token. That is the check that
+catches a broken build; compiling alone proves nothing.
+
+CI runs four jobs on every push:
+
+| Job | What it does |
+|---|---|
+| **Typecheck** | types and formatting, on plain Ubuntu |
+| **Build** | compiles, then verifies the built server works — on plain Ubuntu, so everything except the evaluation |
+| **Test (Nix 2.35.6)** | the suite against a real Nix, plus the build verified with the evaluation included |
+| **Benchmark (§18.3)** | the report's performance fixtures, measured |
+
+A release is published automatically when the version in `package.json` changes.
+
+The Nix jobs check out with plain git rather than `actions/checkout`, because the
+`nixos/nix` image is a pure Nix store with no `/lib`, no distribution and no Node —
+so no JavaScript-based action can run inside it.
+
 ## Test suite
 
 ```bash
