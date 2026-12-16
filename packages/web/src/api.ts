@@ -82,6 +82,25 @@ export const api = {
 
   job: (id: string) => getJson<Job>(`/api/jobs/${encodeURIComponent(id)}`),
 
+  /** The build view: the derivation graph of the system's toplevel. */
+  build: () =>
+    getJson<{
+      outcome: {
+        kind: string;
+        reason?: string;
+        message?: string;
+      };
+      nodes: Array<{
+        drvPath: string;
+        outputs: string[];
+        outputPaths: string[];
+        inputDrvs: string[];
+        name?: string;
+        version?: string;
+      }>;
+      formatVersion?: number;
+    }>('/api/build'),
+
   /** The runtime view: the host's systemd state. */
   runtime: (units?: string[]) =>
     getJson<{

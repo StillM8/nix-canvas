@@ -93,6 +93,8 @@ Verified against Nix 2.35.6 and nixpkgs `nixos-26.11` (rev `58ac2f0e…`).
 | Generations | Profile generations and their store paths | `inspectGenerations()` |
 | Store closure | `nix path-info --json-format 2`, with base-name keys rejoined to full paths | `inspectClosure()` |
 | "Why is this here?" | `nix why-depends --precise` with the referencing file and byte excerpt | `inspectWhyDepends()` |
+| **Build graph** | 3733 derivations of the system's toplevel, with inputs and outputs. The JSON format is detected, not assumed | `readToplevelGraph()` |
+| **Runtime observation** | 467 units from the host's systemd, with a timestamp, freshness and scope | `observeUnits()` |
 | **Source-preserving parser** | Exact source spans for every assignment; managed vs source-owned classification | `parseNixFile()` |
 | **Surgical edit engine** | Replaces one value span; every other byte survives. Refuses stale edits and source-owned regions | `applyEdit()` |
 | **Plan → review → apply** | A plan carries a digest; applying is authorised by the digest and cannot be replayed | `planner.ts` |
@@ -106,9 +108,9 @@ node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
 # → http://127.0.0.1:8477
 ```
 
-Six views — **Machine**, **Packages**, **Modules**, **Options**, **Store**,
-**Generations** — each with a canvas *and* a table, because the report requires "a
-table/tree alternative to every graph" (§7.3). Selecting a node opens an inspector with
+Eight views — **Machine**, **Packages**, **Modules**, **Options**, **Store**,
+**Build**, **Runtime**, **Generations** — each with a canvas *and* a table, because the
+report requires "a table/tree alternative to every graph" (§7.3). Selecting a node opens an inspector with
 the effective value, the type, the default, the definitions attributed to real files, and
 a plain-text relationships list — the accessible equivalent of the canvas (§7.2).
 
@@ -186,8 +188,9 @@ to be relied on to manage a real machine.
 | **Fleet / multi-host** | ❌ One machine, one flake attribute |
 | **Secrets** | ❌ No backend. No plaintext handling exists, but nothing is secret-aware yet |
 | **Package scopes** | ⚠️ **6 of the report's 11.** `profile`, `dev-environment`, `build-closure`, `historical-generation`, `external` are not read |
-| **Runtime freshness** | ❌ No runtime observer. Only what Nix itself reports, which is always current |
-| **The report's other view families** | ❌ Fleet, Build, Network, Storage, Security, Runtime, Change/history are not implemented |
+| **Build graph** | ✅ 3733 derivations of the toplevel, with inputs and outputs |
+| **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
+| **The report's other view families** | ❌ Fleet, Network, Storage, Security, Change/history are not implemented |
 | **CI** | ✅ Two jobs, green on every push |
 | **Version control** | ✅ Git, on GitHub |
 | **Licence** | ✅ MIT |

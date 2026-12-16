@@ -23,6 +23,7 @@ type ViewName =
   | 'modules'
   | 'options'
   | 'store'
+  | 'build'
   | 'runtime'
   | 'generations';
 
@@ -37,6 +38,7 @@ const VIEWS: View[] = [
   { id: 'modules', label: 'Modules' },
   { id: 'options', label: 'Options' },
   { id: 'store', label: 'Store' },
+  { id: 'build', label: 'Build' },
   { id: 'runtime', label: 'Runtime' },
   { id: 'generations', label: 'Generations' },
 ];
@@ -77,6 +79,18 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  buildInfo: {
+    outcome: { kind: string; reason?: string; message?: string };
+    nodes: Array<{
+      drvPath: string;
+      outputs: string[];
+      outputPaths: string[];
+      inputDrvs: string[];
+      name?: string;
+      version?: string;
+    }>;
+    formatVersion?: number;
+  } | null;
   runtimeInfo: {
     observation: {
       kind: string;
@@ -127,6 +141,7 @@ const state: State = {
   generations: [],
   generationsOutcome: null,
   runtimeInfo: null,
+  buildInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -747,6 +762,70 @@ function render(): void {
       break;
     }
 
+    case 'build': {
+      // The build graph: what a rebuild would actually build. The graph is
+      // shown as a hierarchy of the derivations with the most inputs,
+      // because the full 3700-node graph cannot be drawn.
+      const nodes = state.buildInfo?.nodes ?? [];
+      const outcome = state.buildInfo?.outcome;
+
+      if (!state.buildInfo) {
+        html += '<p class="dim">Reading the build graph…</p>';
+      } else if (outcome && outcome.kind !== 'known') {
+        html +=
+          `<div class="notice" data-kind="${esc(outcome.kind)}">` +
+          `<strong>${esc(outcome.kind)}</strong> — ` +
+          `${esc(outcome.message ?? outcome.reason ?? 'the build graph is unavailable')}</div>`;
+      } else {
+        const withInputs = nodes.filter((n) => n.inputDrvs.length > 0);
+        html +=
+          `<div class="notice" data-kind="known"><strong>${nodes.length}</strong> ` +
+          `derivations in the toplevel graph` +
+          (state.buildInfo?.formatVersion
+            ? ` <span class="badge" data-tone="muted">JSON format ${state.buildInfo.formatVersion}</span>`
+            : '') +
+          `</div>`;
+
+        if (state.showGraph) {
+          // The densest derivations, by input count: these are the ones a
+          // change is most likely to affect.
+          const densest = [...withInputs]
+            .sort((a, b) => b.inputDrvs.length - a.inputDrvs.length)
+            .slice(0, 12);
+          const tree: MachineNode = {
+            id: 'build-root',
+            label: 'Toplevel derivation',
+            sub: `${nodes.length} derivations`,
+            kind: 'host',
+            children: densest.map((n) => ({
+              id: `drv:${n.drvPath}`,
+              label: n.name ?? n.drvPath.split('/').pop() ?? '?',
+              sub: `${n.inputDrvs.length} inputs`,
+              kind: 'item' as const,
+            })),
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const filtered = nodes.filter((n) =>
+            matchesFilter(n.name ?? '', n.drvPath, n.version ?? ''),
+          );
+          const rows = filtered.slice(0, 2000).map((n) => [
+            `<span class="cell-name" data-id="drv:${esc(n.drvPath)}">${esc(
+              n.name ?? n.drvPath.split('/').pop() ?? '?',
+            )}</span>`,
+            `<span class="mono dim">${esc(n.version ?? '—')}</span>`,
+            `<span class="mono dim">${esc(n.outputs.join(', ') || '—')}</span>`,
+            `<span class="mono">${n.inputDrvs.length}</span>`,
+          ]);
+          html += table(['Derivation', 'Version', 'Outputs', 'Inputs'], rows);
+        }
+        countEl.textContent = `${nodes.length} derivations`;
+      }
+      break;
+    }
+
     case 'runtime': {
       // The runtime view shows ACTIVATION, not health. The report keeps
       // them apart (§10.1), so the table says "activation" and never
@@ -1116,6 +1195,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the runtime view reports its own absence */
+  }
+
+  try {
+    const build = await api.build();
+    state.buildInfo = build as never;
+    render();
+  } catch {
+    /* the build view reports its own absence */
   }
 }
 
