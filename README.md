@@ -349,7 +349,7 @@ The verification starts the built server and checks that it serves the page,
 evaluates Nix, and still refuses a request with no token. That is the check that
 catches a broken build; compiling alone proves nothing.
 
-CI runs four jobs on every push:
+CI runs five jobs on every push:
 
 | Job | What it does |
 |---|---|
@@ -357,8 +357,11 @@ CI runs four jobs on every push:
 | **Build** | compiles, then verifies the built server works — on plain Ubuntu, so everything except the evaluation |
 | **Test (Nix 2.35.6)** | the suite against a real Nix, plus the build verified with the evaluation included |
 | **Benchmark (§18.3)** | the report's performance fixtures, measured |
+| **Release** | publishes a GitHub release when the version in `package.json` changes |
 
-A release is published automatically when the version in `package.json` changes.
+The release job compares the *tag*, not the bare version: the tag carries a `v`, so
+comparing `0.1.0` against `v0.1.0` would never match, and every push would try to
+publish. The tags are fetched first, because a shallow clone has none.
 
 The Nix jobs check out with plain git rather than `actions/checkout`, because the
 `nixos/nix` image is a pure Nix store with no `/lib`, no distribution and no Node —
