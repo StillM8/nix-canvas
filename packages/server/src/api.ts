@@ -29,6 +29,7 @@ import {
   readLocalStore,
   observeServiceActivation,
   observeUnits,
+  readToplevelGraph,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -448,6 +449,27 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
       plans.delete(digest);
       sendJson(res, 200, result);
+      return;
+    }
+
+    // --- the build graph ---------------------------------------------------
+    // The derivation graph of the system's toplevel: what a rebuild would
+    // actually build. Reading it is evaluation, not a build.
+    if (path === '/api/build') {
+      const outcome = await cached('build', () =>
+        readToplevelGraph({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        nodes:
+          outcome.kind === 'known' ? outcome.value.graph.nodes : [],
+        formatVersion:
+          outcome.kind === 'known' ? outcome.value.graph.formatVersion : undefined,
+      });
       return;
     }
 

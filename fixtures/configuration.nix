@@ -57,6 +57,20 @@
   # entirely from the nixpkgs default. The inspector must show the default
   # and say the value is inherited, not authored.
 
+  # --- the minimum needed for a buildable system ------------------------
+  # The toplevel derivation refuses to evaluate without a root file system
+  # and a boot loader, so the fixture declares both. Without them the
+  # BUILD view has nothing to read.
+  fileSystems."/" = {
+    device = "/dev/disk/by-label/nixos";
+    fsType = "ext4";
+  };
+
+  boot.loader.grub.devices = [ "/dev/sda" ];
+  boot.loader.grub.enable = true;
+
+  system.stateVersion = "26.11";
+
   # --- an assertion, so evaluation failure is a real test case -----------
   assertions = [
     {
