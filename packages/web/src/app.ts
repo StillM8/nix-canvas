@@ -17,7 +17,13 @@
 import { api, type ChangePlan, type EditValue } from './api.ts';
 import type { ModuleNode, OptionValue, PackageRef } from '@nixcanvas/protocol';
 
-type ViewName = 'machine' | 'packages' | 'modules' | 'options' | 'generations';
+type ViewName =
+  | 'machine'
+  | 'packages'
+  | 'modules'
+  | 'options'
+  | 'store'
+  | 'generations';
 
 interface View {
   id: ViewName;
@@ -29,6 +35,7 @@ const VIEWS: View[] = [
   { id: 'packages', label: 'Packages' },
   { id: 'modules', label: 'Modules' },
   { id: 'options', label: 'Options' },
+  { id: 'store', label: 'Store' },
   { id: 'generations', label: 'Generations' },
 ];
 
@@ -48,6 +55,25 @@ interface State {
   pendingPlan: ChangePlan | null;
   /** What the server reports about the project. */
   projectInfo: { editableFile?: string | null } | null;
+  /** The store view's data. */
+  storeInfo:
+    | {
+        generation?: { kind: string; value?: string; reason?: string; message?: string };
+        objects: Array<{ path: string; exists: boolean }>;
+      }
+    | null;
+  /** The profile generations. */
+  generations: Array<{
+    id: number;
+    profile: string;
+    storePaths: string[];
+    createdAt?: string;
+  }>;
+  generationsOutcome?: {
+    kind: string;
+    reason?: string;
+    message?: string;
+  } | null;
   /** The file the current edit applies to, and its current hash. */
   editTarget: { file: string; hash: string } | null;
 }
@@ -67,6 +93,9 @@ const state: State = {
   pendingPlan: null,
   editTarget: null,
   projectInfo: null,
+  storeInfo: null,
+  generations: [],
+  generationsOutcome: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -627,9 +656,83 @@ function render(): void {
       break;
     }
 
+    case 'store': {
+      // The store view shows the CURRENT SYSTEM CLOSURE and the WHOLE
+      // LOCAL STORE, which are different scopes (report §6.1). The
+      // current generation is reported as unknown when the host is not a
+      // NixOS machine, and that is shown rather than hidden.
+      const generation = state.storeInfo?.generation;
+      const objects = state.storeInfo?.objects ?? [];
+
+      if (generation && generation.kind !== 'known') {
+        html +=
+          `<div class="notice" data-kind="${esc(generation.kind)}">` +
+          `<strong>${esc(generation.kind)}</strong> — ` +
+          `${esc(generation.kind === 'error' ? generation.message : generation.reason)}</div>`;
+      } else if (generation?.kind === 'known') {
+        html +=
+          `<div class="notice" data-kind="known"><strong>current generation</strong> — ` +
+          `<span class="mono">${esc(generation.value)}</span></div>`;
+      }
+
+      if (state.showGraph) {
+        const tree: MachineNode = {
+          id: 'store-root',
+          label: 'Local store',
+          sub: `${objects.length} objects`,
+          kind: 'host',
+          children: [
+            {
+              id: 'store:generation',
+              label: 'Current system closure',
+              sub:
+                generation?.kind === 'known'
+                  ? 'the realised configuration'
+                  : 'not available on this host',
+              kind: 'group',
+            },
+            {
+              id: 'store:all',
+              label: 'Whole local store',
+              sub: `${objects.length} objects, rooted or not`,
+              kind: 'group',
+            },
+          ],
+        };
+        html += renderCanvas(tree);
+      }
+
+      const filteredObjects = objects.filter((o) => matchesFilter(o.path));
+      if (state.showTable) {
+        const rows = filteredObjects.slice(0, 2000).map((o) => [
+          `<span class="mono">${esc(o.path)}</span>`,
+          `<span class="badge" data-tone="${o.exists ? 'ok' : 'muted'}">${
+            o.exists ? 'present' : 'absent'
+          }</span>`,
+        ]);
+        html += table(['Store path', 'State'], rows);
+      }
+      countEl.textContent = `${filteredObjects.length} of ${objects.length} store objects`;
+      break;
+    }
+
     case 'generations': {
-      html += '<p class="dim">Generations are read from the local profiles.</p>';
-      countEl.textContent = '';
+      const gens = state.generations ?? [];
+      if (state.generationsOutcome && state.generationsOutcome.kind !== 'known') {
+        const o = state.generationsOutcome;
+        html +=
+          `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
+          `${esc(o.kind === 'error' ? o.message : o.reason)}</div>`;
+      }
+      if (state.showTable) {
+        const rows = gens.map((g) => [
+          `<span class="mono">${esc(g.profile)}</span>`,
+          `<span class="mono dim">${g.storePaths.length} store paths</span>`,
+          `<span class="mono dim">${esc(g.createdAt ?? '—')}</span>`,
+        ]);
+        html += table(['Profile', 'Contents', 'Created'], rows);
+      }
+      countEl.textContent = `${gens.length} generations`;
       break;
     }
   }
@@ -897,14 +1000,24 @@ async function boot(): Promise<void> {
 
   render();
 
-  // Load generations lazily.
+  // Load the store and the generations lazily.
   try {
-    const gens = await api.generations();
+    const [store, gens] = await Promise.all([api.store(), api.generations()]);
+    state.storeInfo = {
+      generation: store.generation as never,
+      objects: store.objects,
+    };
+    state.generations = gens.generations;
+    state.generationsOutcome = gens.outcome as never;
     if (gens.outcome.kind === 'known') {
       evidenceNote.textContent += ` · ${gens.generations.length} generations`;
     }
+    evidenceNote.textContent += ` · ${store.objects.length} store objects`;
+    // The store and generations arrived after the first render, so the
+    // view is re-rendered to show them.
+    render();
   } catch {
-    /* generations are optional */
+    /* the store view reports its own absence */
   }
 }
 

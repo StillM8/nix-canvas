@@ -82,6 +82,14 @@ export const api = {
 
   job: (id: string) => getJson<Job>(`/api/jobs/${encodeURIComponent(id)}`),
 
+  /** The store view: the current generation and the whole local store. */
+  store: () =>
+    getJson<{
+      generation: Outcome<unknown>;
+      objects: Array<{ path: string; exists: boolean }>;
+      outcome: Outcome<unknown>;
+    }>('/api/store'),
+
   /** The current hash of a file, used to plan an edit against it. */
   fileHash: (file: string) =>
     getJson<{ file: string; hash: string }>(
