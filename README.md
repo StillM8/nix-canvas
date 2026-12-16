@@ -88,7 +88,7 @@ Verified against Nix 2.35.6 and nixpkgs `nixos-26.11` (rev `58ac2f0e…`).
 |---|---|---|
 | Capability detection | Nix version, `nix-command`, `flakes`, `--json-format` support, IFD control, `why-depends` | `probeCapabilities()` |
 | Option inspection | Value, type, default, **every contributing definition with its real source file** | `inspectOption()` |
-| Module import graph | 2153 modules with `key` / `file` / `imports` / `disabled` | `inspectModuleGraph()` |
+| Module import graph | Every module, with `key` / `file` / `imports` / `disabled` | `inspectModuleGraph()` |
 | Package scopes | `system-packages` (134), `service-package` (935), `user-packages`, `home-manager`, `dev-environment` (4), `historical-generation`, `local-store` (4680), `current-generation` — each read separately | `readConfigScopes()` |
 | Generations | Profile generations and their store paths | `inspectGenerations()` |
 | Store closure | `nix path-info --json-format 2`, with base-name keys rejoined to full paths | `inspectClosure()` |
@@ -149,23 +149,20 @@ refuses structural editing rather than being flattened to its evaluated value.
 
 ## What does **not** work yet
 
-This is Gate 1. The following are deliberately absent, and the report's own sequence says
-they come later:
+These are deliberately absent, and each one says so in the UI rather than implying
+more than it can deliver:
 
-- **No editing.** Nothing is written. Gate 2 (controlled editing) requires the revision /
-  hash revalidation machinery first, so that a stale edit cannot overwrite a newer
-  source.
-- **No deployment.** No `nixos-rebuild`, no activation, no rollback. The container has
-  Nix but not NixOS, so there is nothing to activate.
-- **No fleet.** One machine, one flake attribute.
-- **No secrets.** No secret backend is integrated; no plaintext secret handling exists
-  because there is no editing at all.
-- **No store/closure view in the UI.** `inspectClosure()` and `inspectWhyDepends()` work
-  at the adapter level and are exposed by the API, but the UI has no view for them yet.
-- **Package scopes are partial.** Only `system-packages` and `home-manager` are read.
-  The report (§6.1) demands eleven separate scopes — profile, dev-environment, build
-  closure, external installations, and so on. The others are **not implemented**, and
-  the UI says so rather than implying the list is complete.
+- **Nothing is activated.** The deployment machinery exists — the plan, the digest
+  binding, the lease, the revalidation, the privileged boundary — and the adapter builds
+  the target and computes the closure difference. But there is no activation: the steps
+  that need a real machine report that they have none, and the run stops there. There
+  is no `nixos-rebuild` anywhere in the code.
+- **No secrets are provisioned.** Secret *references* are read, and their values are
+  never read. There is no backend, no rotation, and no migration.
+- **No fleet deployment.** The fleet is *read* from the flake's own outputs — the
+  machines, their roles and their tags — but nothing is applied to another machine.
+- **Submodules are not edited.** A submodule's options have their own declarations, so
+  editing the parent would flatten them. Such an option is listed with the reason.
 - **Module graph loses the source file for inline modules.** Nix reports them as
   `<unknown-file>` with an anonymous key (`:anon-2148`). The report predicts this
   (§4.2). Option *definitions* still carry the real file, which is where attribution
@@ -173,14 +170,17 @@ they come later:
 - **`readOnly` is always false.** It does not exist on an evaluated option — it only
   appears in the generated option-documentation JSON. The report (§8.1) warns that
   documentation JSON is not a runtime schema; we do not guess.
+- **The store's counts grow.** The numbers in this README are a snapshot of one
+  machine's store, and a store grows.
 
 ---
 
 ## Is it production ready?
 
-**No.** It is a working **Gate 1 prototype** — a truthful read-only inspector that runs
-against a real Nix and is tested against one. It is not a product, and it is not ready
-to be relied on to manage a real machine.
+**No.** It is a truthful inspector with a working editor — it runs against a real Nix
+and is tested against one, it can read every option the project declares, and it can
+plan and apply a source-preserving edit. But it does not activate anything, and it is
+not ready to be relied on to manage a real machine.
 
 ### What "production ready" would require, and where it stands
 
@@ -212,20 +212,24 @@ to be relied on to manage a real machine.
 
 ### The honest summary
 
-This is the report's **Gate 1**, plus the core of **Gate 2**.
+This is the report's **Gate 1** in full, plus the core of **Gate 2**.
 
 Gate 1 asks for "all selected package/profile/closure scopes; module/option inspection;
 source links; generations; truthful runtime freshness". The inspector does the module and
 option inspection, the generations, the source attribution, the truthful-outcome
-discipline, eight of the eleven package scopes, and runtime freshness — the host's
-systemd is observed with a timestamp, a freshness and a scope, and **no health claim is
-ever made**, because no health probe is run.
+discipline, all eleven package scopes of §6.1 — each read separately, each saying
+where an edit to it belongs — and runtime freshness: the host's systemd is observed with
+a timestamp, a freshness and a scope, and **no health claim is ever made**, because no
+health probe is run.
 
 Gate 2 asks for controlled editing with revision revalidation. The machinery is there and
 tested: a real parser with exact source spans, an edit engine that touches one value and
-nothing else, stale-edit refusal, and a digest-bound plan → review → apply cycle. What
-is **not** there is deployment. An edit changes a source file; nothing rebuilds or
-activates it.
+nothing else, stale-edit refusal, and a digest-bound plan → review → apply cycle. The
+option list is derived from the project, and the writable subset is published rather
+than implied.
+
+An edit changes a source file. Nothing rebuilds or activates it: the deployment
+machinery stops at the activation, and says why.
 
 The deployment machinery follows the report's shape (§9.2, §10.2): a plan is a
 structured, digest-bound DESCRIPTION; the executor is a separate component that holds
