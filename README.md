@@ -197,7 +197,7 @@ to be relied on to manage a real machine.
 | **Authentication** | ❌ **None.** Binds `127.0.0.1` only, with no auth at all |
 | **Fleet / multi-host** | ❌ One machine, one flake attribute |
 | **Secrets** | ❌ No backend. No plaintext handling exists, but nothing is secret-aware yet |
-| **Package scopes** | ⚠️ **6 of the report's 11.** `profile`, `dev-environment`, `build-closure`, `historical-generation`, `external` are not read |
+| **Package scopes** | ⚠️ **8 of the report's 11.** `profile` (imperative), `build-closure` and `external` (OCI, Flatpak, language packages) are not read |
 | **Build graph** | ✅ 3733 derivations of the toplevel, with inputs and outputs |
 | **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
 | **Declared vs observed** | ✅ The network, storage and security views say plainly what they cannot tell |

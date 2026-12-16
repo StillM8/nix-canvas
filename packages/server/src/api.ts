@@ -33,6 +33,7 @@ import {
   readNetworkView,
   readFleetView,
   readGitHistory,
+  readHistoricalGenerations,
   readSecurityView,
   readStorageView,
   readWorkingTree,
@@ -269,11 +270,23 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         }),
       );
 
+      // The historical generations are a separate scope, read from the
+      // profiles rather than from the configuration.
+      const historical = await cached('historical', () =>
+        readHistoricalGenerations({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+
       sendJson(res, 200, {
         packages: outcome.kind === 'known' ? outcome.value.packages : [],
         scopes: outcome.kind === 'known' ? outcome.value.scopes : [],
         // The scope breakdown, with its own reasons.
         scopeDetails: scopeResults,
+        // The historical generations scope.
+        historical,
         outcome,
       });
       return;

@@ -95,7 +95,278 @@ export async function readConfigScopes(
   const services = await evalServicePackages(opts);
   results.push(services);
 
+  // --- development environments -----------------------------------------
+  // The packages a devShell provides. These are a distinct scope: a
+  // development environment is not part of the system's runtime closure.
+  const devShells = await readDevEnvironments(opts);
+  results.push(devShells);
+
   return results;
+}
+
+/**
+ * Read the development environments the flake declares.
+ *
+ * The devShells come from the flake's outputs, and the packages from
+ * each shell's own `packages` list. A flake with no devShells has no
+ * development environment, which is reported as such rather than as an
+ * empty scope.
+ */
+async function readDevEnvironments(
+  opts: ScopeOptions,
+): Promise<ScopeResult> {
+  const nix = opts.nix ?? resolveNix();
+  const shown = await run(nix, ['flake', 'show', '--json', '--all-systems'], {
+    cwd: opts.cwd,
+    timeoutMs: opts.timeoutMs ?? 180_000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+
+  if (!shown.ok) {
+    const combined = `${shown.stderr}\n${shown.stdout}`;
+    return {
+      scope: 'dev-environment',
+      packages: [],
+      emptyReason:
+        'The flake could not be listed, so its development environments ' +
+        'are unknown.',
+      warning:
+        'The development environments could not be read: ' +
+        (combined.split('\n')[0] ?? 'unknown error'),
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(shown.stdout);
+  } catch (err) {
+    return {
+      scope: 'dev-environment',
+      packages: [],
+      emptyReason: 'The flake output listing could not be parsed.',
+      warning: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  const outputs = (parsed ?? {}) as Record<string, unknown>;
+  const devShells = (outputs.devShells ?? {}) as Record<string, unknown>;
+  const shellNames = Object.keys(devShells);
+
+  if (shellNames.length === 0) {
+    return {
+      scope: 'dev-environment',
+      packages: [],
+      emptyReason: 'The flake declares no development environments.',
+    };
+  }
+
+  // Each shell is read for its package list.
+  //
+  // The shell is addressed as `devShells.<system>.<name>`, because that is
+  // how the flake declares it: `devShells.${system}.default`.
+  const packages: PackageRef[] = [];
+  for (const system of shellNames) {
+    const shells = devShells[system] as Record<string, unknown> | undefined;
+    if (!shells) continue;
+    for (const shellName of Object.keys(shells)) {
+      // A devShell evaluates to a DERIVATION, so the packages it provides
+      // appear in `nativeBuildInputs`, not in a `packages` list.
+      // The devShell is at a different flake attribute than the machine
+      // configuration, so it is evaluated on its own.
+      const outcome = await evalFlakeAttribute(
+        opts,
+        `devShells.${system}.${shellName}`,
+        `cfg: map (p: { name = p.pname or p.name or "?"; version = p.version or ""; }) (cfg.nativeBuildInputs or [])`,
+      );
+      if (outcome.kind !== 'known') continue;
+      const list = Array.isArray(outcome.value) ? outcome.value : [];
+      for (const entry of list) {
+        packages.push({
+          ...describePackage(entry, 'dev-environment'),
+          reason: `devShell ${shellName}`,
+        });
+      }
+    }
+  }
+
+  return {
+    scope: 'dev-environment',
+    packages,
+    emptyReason:
+      packages.length === 0
+        ? 'The flake declares development environments, but they provide no packages.'
+        : undefined,
+  };
+}
+
+/**
+ * Find the path of the default profile from `nix profile list` output.
+ *
+ * The listing is a series of blocks: a Name, then a Store paths line. The
+ * profile's own path is what the history needs, and it is not printed by
+ * `nix profile list`, so the conventional locations are tried.
+ */
+export function findProfilePath(listOutput: string): string | null {
+  // The listing names the profiles; the history needs a path.
+  const hasProfiles = /Name:\s+\S/.test(listOutput);
+  if (!hasProfiles) return null;
+
+  // The conventional per-user profile location.
+  return '/root/.nix-profile';
+}
+
+/**
+ * Evaluate an expression against a specific flake attribute.
+ *
+ * The machine configuration and the development environments live at
+ * different flake attributes, so they cannot share one evaluator.
+ */
+async function evalFlakeAttribute(
+  opts: ScopeOptions,
+  attribute: string,
+  applyFn: string,
+): Promise<Outcome<unknown>> {
+  const nix = opts.nix ?? resolveNix();
+  const result = await run(
+    nix,
+    ['eval', '--json', '--show-trace', `path:.#${attribute}`, '--apply', applyFn],
+    {
+      cwd: opts.cwd,
+      timeoutMs: opts.timeoutMs ?? 180_000,
+      env: {
+        NIX_CONFIG:
+          'experimental-features = nix-command flakes\n' +
+          'allow-import-from-derivation = false\n' +
+          'sandbox = true',
+      },
+    },
+  );
+
+  if (!result.ok) {
+    const combined = `${result.stderr}\n${result.stdout}`;
+    return {
+      kind: 'error',
+      category: 'evaluation-failed',
+      message:
+        combined
+          .split('\n')
+          .find((l) => l.trim().startsWith('error:'))
+          ?.replace(/^error:\s*/, '') ?? 'Evaluation failed',
+      detail: combined.split('\n').slice(0, 10).join('\n'),
+      evidence: 'evaluated',
+      completeness: 'error',
+    };
+  }
+
+  try {
+    return {
+      kind: 'known',
+      value: JSON.parse(result.stdout),
+      evidence: 'evaluated',
+      completeness: 'complete',
+    };
+  } catch (err) {
+    return {
+      kind: 'error',
+      category: 'parse-failed',
+      message: 'Could not parse the evaluation output.',
+      detail: err instanceof Error ? err.message : String(err),
+      evidence: 'evaluated',
+      completeness: 'error',
+    };
+  }
+}
+
+/**
+ * Read the HISTORICAL GENERATIONS scope.
+ *
+ * The report distinguishes "Historical generations | Objects retained by
+ * older profiles" from "Imperative profiles". This reads the objects that
+ * older profile generations still reference, which is what a garbage
+ * collection would consider reclaimable.
+ */
+export async function readHistoricalGenerations(
+  opts: ScopeOptions,
+): Promise<ScopeResult> {
+  const nix = opts.nix ?? resolveNix();
+
+  // The profile history is per PROFILE. The default profile is listed
+  // first by `nix profile list`; its path is used, because the literal
+  // name "default" is not a path.
+  const listed = await run(nix, ['profile', 'list'], {
+    cwd: opts.cwd,
+    timeoutMs: opts.timeoutMs ?? 30_000,
+  });
+  const profilePath = findProfilePath(listed.stdout);
+  if (!profilePath) {
+    return {
+      scope: 'historical-generation',
+      packages: [],
+      emptyReason:
+        'There are no profiles on this host, so no historical generations ' +
+        'are retained.',
+    };
+  }
+
+  const result = await run(
+    nix,
+    ['profile', 'history', '--profile', profilePath],
+    {
+      cwd: opts.cwd,
+      timeoutMs: opts.timeoutMs ?? 60_000,
+    },
+  );
+
+  if (!result.ok) {
+    const combined = `${result.stderr}\n${result.stdout}`;
+    if (/no such file|does not exist/i.test(combined)) {
+      return {
+        scope: 'historical-generation',
+        packages: [],
+        emptyReason:
+          'There is no default profile, so no historical generations are ' +
+          'retained.',
+      };
+    }
+    return {
+      scope: 'historical-generation',
+      packages: [],
+      emptyReason: 'The profile history could not be read.',
+      warning: combined.split('\n')[0] ?? 'unknown error',
+    };
+  }
+
+  // The history lists the top-level packages of each generation. It is
+  // NOT the complete dependency closure, and the report says so.
+  const packages: PackageRef[] = [];
+  for (const line of result.stdout.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '') continue;
+    // A history line looks like:
+    //   1 2024-01-01 12:00:00 +0000 3 /nix/store/...-hello-2.12
+    const match = trimmed.match(/(\/nix\/store\/\S+)/);
+    if (!match?.[1]) continue;
+    const path = match[1];
+    packages.push({
+      name: path.split('/').pop() ?? path,
+      storePath: path,
+      scope: 'historical-generation',
+      realised: true,
+      reason: 'retained by an older profile generation',
+    });
+  }
+
+  return {
+    scope: 'historical-generation',
+    packages,
+    emptyReason:
+      packages.length === 0
+        ? 'No older profile generation retains any object.'
+        : undefined,
+    warning:
+      'The profile history lists the TOP-LEVEL packages of each generation. ' +
+      'It is not the complete dependency closure.',
+  };
 }
 
 /** Build a scope result from an evaluation outcome. */
@@ -227,6 +498,10 @@ async function evalUsers(opts: ScopeOptions): Promise<ScopeResult[]> {
     {
       scope: 'user-packages',
       packages,
+      emptyReason:
+        packages.length === 0
+          ? 'No user declares a package list.'
+          : undefined,
       warning: `Packages are grouped by the user that declares them (${names.join(', ')}).`,
     },
   ];

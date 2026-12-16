@@ -31,5 +31,22 @@
           sample = pkgs.cowsay;
         };
       };
+
+      # A development environment. The dev-environment scope reads the
+      # packages a devShell provides.
+      devShells = {
+        ${system} = {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.curl
+              pkgs.jq
+              pkgs.ripgrep
+            ];
+          };
+          extra = pkgs.mkShell {
+            packages = [ pkgs.cowsay ];
+          };
+        };
+      };
     };
 }

@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import {
   readConfigScopes,
   readCurrentGeneration,
+  readHistoricalGenerations,
   readLocalStore,
 } from '../src/scopes.ts';
 
@@ -110,4 +111,57 @@ test('a host with no current system reports it as unknown, not as empty', async 
   }
   assert.equal(outcome.kind, 'unknown');
   assert.ok(outcome.reason.length > 0);
+});
+
+test('the development environment scope is read', async () => {
+  const scopes = await readConfigScopes(OPTIONS);
+  const dev = scopes.find((s) => s.scope === 'dev-environment');
+  assert.ok(dev, 'the dev-environment scope must be present');
+
+  // The fixture declares two devShells that provide curl, jq, ripgrep and
+  // cowsay.
+  assert.ok(dev.packages.length > 0, 'the devShells must provide packages');
+  const names = dev.packages.map((p) => p.name);
+  for (const expected of ['curl', 'jq', 'ripgrep']) {
+    assert.ok(
+      names.includes(expected),
+      `expected ${expected} in ${names.join(', ')}`,
+    );
+  }
+  // A devShell package must say which shell it belongs to.
+  assert.ok(
+    dev.packages.every((p) => p.reason?.startsWith('devShell ')),
+    'a devShell package must name its shell',
+  );
+});
+
+test('the historical generations scope reports honestly when empty', async () => {
+  const outcome = await readHistoricalGenerations(OPTIONS);
+  assert.ok(
+    outcome.scope === 'historical-generation',
+    'the scope must be the historical generations',
+  );
+  if (outcome.packages.length === 0) {
+    // An empty scope must say WHY it is empty.
+    assert.ok(
+      outcome.emptyReason && outcome.emptyReason.length > 0,
+      'an empty scope must say why it is empty',
+    );
+  }
+  // The warning must say that the history is not the whole closure.
+  assert.ok(
+    outcome.warning?.includes('TOP-LEVEL'),
+    'the warning must say the history is not the complete closure',
+  );
+});
+
+test('every scope says what it cannot tell, or why it is empty', async () => {
+  const scopes = await readConfigScopes(OPTIONS);
+  for (const scope of scopes) {
+    if (scope.packages.length > 0) continue;
+    assert.ok(
+      scope.emptyReason && scope.emptyReason.length > 0,
+      `the ${scope.scope} scope is empty but does not say why`,
+    );
+  }
 });
