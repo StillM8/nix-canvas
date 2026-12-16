@@ -37,11 +37,33 @@ after(async () => {
   await server.close();
 });
 
+/**
+ * Read the controller token, the way the browser does.
+ */
+let cachedToken: string | null = null;
+async function controllerToken(): Promise<string | null> {
+  if (cachedToken !== null) return cachedToken;
+  const res = await fetch(`${base}/api/token`);
+  if (!res.ok) return null;
+  const body = (await res.json()) as { token?: string };
+  cachedToken = body.token ?? null;
+  return cachedToken;
+}
+
+/**
+ * Fetch with the controller token.
+ *
+ * The server requires one on every request except the token endpoint
+ * itself, so the test client must authenticate like the browser does.
+ */
 async function get(pathname: string): Promise<{
   status: number;
   body: Record<string, unknown>;
 }> {
-  const res = await fetch(`${base}${pathname}`);
+  const token = await controllerToken();
+  const res = await fetch(`${base}${pathname}`, {
+    headers: token ? { 'x-nixcanvas-token': token } : {},
+  });
   return {
     status: res.status,
     body: (await res.json()) as Record<string, unknown>,
@@ -165,7 +187,10 @@ test('an unknown route returns a structured not-found outcome', async () => {
 test('a malformed URI is a client error, not a server error', async () => {
   // A malformed percent-encoding makes the URL parser throw. That is a
   // bad REQUEST, so it must not be reported as a 500.
-  const res = await fetch(`${base}/api/options/%ZZ`);
+  const token = await controllerToken();
+  const res = await fetch(`${base}/api/options/%ZZ`, {
+    headers: token ? { 'x-nixcanvas-token': token } : {},
+  });
   assert.equal(res.status, 400);
   const body = (await res.json()) as { kind: string; category: string };
   assert.equal(body.kind, 'error');
@@ -181,8 +206,13 @@ test('concurrent identical requests share one evaluation', async () => {
   )}`;
 
   const started = Date.now();
+  const token = await controllerToken();
   const responses = await Promise.all(
-    Array.from({ length: 20 }, () => fetch(url).then((r) => r.json())),
+    Array.from({ length: 20 }, () =>
+      fetch(url, {
+        headers: token ? { 'x-nixcanvas-token': token } : {},
+      }).then((r) => r.json()),
+    ),
   );
   const elapsed = Date.now() - started;
 
@@ -224,11 +254,17 @@ test('a change can be planned and applied through the API', async () => {
     const original = await readFile(file, 'utf8');
 
     // 1. Plan.
+    const token = await fetch(`http://127.0.0.1:${editServer.port}/api/token`)
+      .then((r) => r.json() as Promise<{ token: string }>)
+      .then((b) => b.token);
     const planRes = await fetch(
       `http://127.0.0.1:${editServer.port}/api/plan`,
       {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          'x-nixcanvas-token': token,
+        },
         body: JSON.stringify({
           edits: [
             {
@@ -259,7 +295,10 @@ test('a change can be planned and applied through the API', async () => {
       `http://127.0.0.1:${editServer.port}/api/apply`,
       {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          'x-nixcanvas-token': token,
+        },
         body: JSON.stringify({ digest: plan.digest }),
       },
     );
@@ -279,7 +318,10 @@ test('a change can be planned and applied through the API', async () => {
     // 3. The same plan cannot be applied twice.
     const again = await fetch(`http://127.0.0.1:${editServer.port}/api/apply`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-nixcanvas-token': token,
+      },
       body: JSON.stringify({ digest: plan.digest }),
     });
     assert.equal(again.status, 404, 'a spent plan must not be reusable');
@@ -290,9 +332,13 @@ test('a change can be planned and applied through the API', async () => {
 });
 
 test('a plan request with a malformed body is rejected', async () => {
+  const token = await controllerToken();
   const res = await fetch(`${base}/api/plan`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { 'x-nixcanvas-token': token } : {}),
+    },
     body: JSON.stringify({ notEdits: true }),
   });
   assert.equal(res.status, 400);
@@ -301,7 +347,10 @@ test('a plan request with a malformed body is rejected', async () => {
 });
 
 test('the web client is served', async () => {
-  const res = await fetch(`${base}/`);
+  const token = await controllerToken();
+  const res = await fetch(`${base}/`, {
+    headers: token ? { 'x-nixcanvas-token': token } : {},
+  });
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /NixCanvas/);

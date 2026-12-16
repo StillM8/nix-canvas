@@ -46,8 +46,40 @@ export interface ProjectInfo extends ProjectRef {
   editableFile?: string | null;
 }
 
+/**
+ * The controller token.
+ *
+ * The server requires one on every request. The browser reads it from the
+ * same-origin token endpoint, so the user never has to paste it.
+ */
+let cachedToken: string | null = null;
+
+async function controllerToken(): Promise<string | null> {
+  if (cachedToken !== null) return cachedToken;
+  try {
+    const response = await fetch('/api/token');
+    if (!response.ok) return null;
+    const body = (await response.json()) as { token?: string };
+    cachedToken = body.token ?? null;
+    return cachedToken;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch with the controller token attached. */
+async function fetchWithToken(
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const token = await controllerToken();
+  const headers = new Headers(init?.headers);
+  if (token) headers.set('x-nixcanvas-token', token);
+  return fetch(url, { ...init, headers });
+}
+
 async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+  const response = await fetchWithToken(url);
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`);
   }
@@ -344,7 +376,7 @@ export interface ChangePlan {
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetchWithToken(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

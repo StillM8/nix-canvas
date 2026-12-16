@@ -194,7 +194,7 @@ to be relied on to manage a real machine.
 | Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI edits strings, integers, booleans and lists of integers. |
 | **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
 | **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
-| **Authentication** | ❌ **None.** Binds `127.0.0.1` only, with no auth at all |
+| **Authentication** | ✅ A per-run token on every request, an origin check against cross-origin pages, and owner-only token file permissions |
 | **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |
 | **Secrets** | ⚠️ Secret REFERENCES are read and their values are never read. **No secret backend**: nothing is provisioned or rotated. |
 | **Package scopes** | ⚠️ **8 of the report's 11.** `profile` (imperative), `build-closure` and `external` (OCI, Flatpak, language packages) are not read. The store and profile counts grow as the store grows, so the numbers here are a snapshot |

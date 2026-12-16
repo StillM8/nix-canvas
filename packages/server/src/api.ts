@@ -45,6 +45,7 @@ import {
 } from '@nixcanvas/adapter';
 import { run } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
+import { checkRequest, loadOrCreateToken } from './auth.ts';
 import {
   layoutIsOutsideProject,
   readLayout,
@@ -72,6 +73,17 @@ export interface ServerOptions {
   timeoutMs?: number;
   /** Directory holding the web client assets. */
   webRoot?: string;
+  /**
+   * Whether requests must carry the controller token.
+   *
+   * It is on by default. The report treats the controller and the
+   * privileged executor as different permissions (§9.2), and a
+   * configuration editor with no authentication is not a safe thing to
+   * expose even on loopback.
+   */
+  requireAuth?: boolean;
+  /** Where the token file lives. */
+  tokenPath?: string;
 }
 
 export interface NixCanvasServer {
@@ -123,6 +135,11 @@ export async function startServer(
   const journalPath =
     opts.journalPath ?? resolve(root, '.nixcanvas/journal.sqlite');
   const journal = new JobJournal({ path: journalPath });
+
+  // The controller token. It is generated on first run and written with
+  // owner-only permissions.
+  const token = loadOrCreateToken({ tokenPath: opts.tokenPath });
+  const requireAuth = opts.requireAuth !== false;
 
   // A job left running by a previous controller has an UNCERTAIN outcome.
   const recovered = journal.markInterruptedAsUnknown();
@@ -191,7 +208,58 @@ export async function startServer(
     return promise;
   }
 
+  let boundPort = opts.port ?? 0;
   const server = createServer((req, res) => {
+    // The origin of the request, for the cross-origin check.
+    const host = req.headers.host ?? '127.0.0.1';
+    const ownOrigin = `http://${host}`;
+
+    const requestPath: string = (req.url ?? '/').split('?')[0] ?? '/';
+    // The token endpoint and the static assets are exempt from the token
+    // check. The browser cannot send a token on the INITIAL page load, so
+    // the page itself must be reachable; and it cannot obtain a token
+    // without fetching the token endpoint first.
+    //
+    // Both are still subject to the ORIGIN check, so a cross-origin page
+    // can neither read the token nor load the application.
+    const isStatic =
+      requestPath === '/' ||
+      requestPath === '/index.html' ||
+      requestPath.endsWith('.js') ||
+      requestPath.endsWith('.ts') ||
+      requestPath.endsWith('.css');
+    const needsToken = requireAuth && requestPath !== '/api/token' && !isStatic;
+
+    const auth = checkRequest(
+      {
+        method: req.method,
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        url: req.url,
+      },
+      {
+        token: token.value,
+        required: needsToken,
+        // The server's own origin, plus the loopback spellings a browser
+        // may use.
+        allowedOrigins: [
+          ownOrigin,
+          `http://127.0.0.1:${boundPort}`,
+          `http://localhost:${boundPort}`,
+        ],
+        ownOrigin,
+      },
+    );
+    if (!auth.ok) {
+      sendJson(res, auth.status, {
+        kind: 'error',
+        category: 'permission-denied',
+        message: auth.message,
+        evidence: 'derived',
+        completeness: 'error',
+      });
+      return;
+    }
+
     handle(req, res).catch((err: unknown) => {
       // A malformed request URI is a CLIENT error, not a server error. The
       // URL parser throws before any routing happens, so it must not be
@@ -217,6 +285,15 @@ export async function startServer(
   ): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
+
+    // --- the controller token ---------------------------------------------
+    // The browser reads the token from here so the user never has to
+    // paste it. The route is same-origin only: a cross-origin page cannot
+    // read it, because the origin check above already refused it.
+    if (path === '/api/token') {
+      sendJson(res, 200, { token: token.value });
+      return;
+    }
 
     // --- health ----------------------------------------------------------
     if (path === '/api/health') {
@@ -806,6 +883,7 @@ export async function startServer(
       resolvePort(typeof address === 'object' && address ? address.port : 0);
     });
   });
+  boundPort = port;
 
   return {
     server,
