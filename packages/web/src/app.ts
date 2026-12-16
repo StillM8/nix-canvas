@@ -23,6 +23,7 @@ type ViewName =
   | 'modules'
   | 'options'
   | 'store'
+  | 'runtime'
   | 'generations';
 
 interface View {
@@ -36,6 +37,7 @@ const VIEWS: View[] = [
   { id: 'modules', label: 'Modules' },
   { id: 'options', label: 'Options' },
   { id: 'store', label: 'Store' },
+  { id: 'runtime', label: 'Runtime' },
   { id: 'generations', label: 'Generations' },
 ];
 
@@ -74,6 +76,34 @@ interface State {
     reason?: string;
     message?: string;
   } | null;
+  /** The runtime observation. */
+  runtimeInfo: {
+    observation: {
+      kind: string;
+      freshness: string;
+      scope: string;
+      observedAt: string;
+      reason?: string;
+      message?: string;
+      warnings?: string[];
+      units?: Array<{
+        unit: string;
+        activeState: string;
+        subState: string;
+        loadState?: string;
+        unitFileState?: string;
+        description?: string;
+      }>;
+    };
+    services: Array<{
+      unit: string;
+      activation: string;
+      running: boolean;
+      enabled?: boolean;
+      healthChecked: boolean;
+      healthReason?: string;
+    }>;
+  } | null;
   /** The file the current edit applies to, and its current hash. */
   editTarget: { file: string; hash: string } | null;
 }
@@ -96,6 +126,7 @@ const state: State = {
   storeInfo: null,
   generations: [],
   generationsOutcome: null,
+  runtimeInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -716,6 +747,65 @@ function render(): void {
       break;
     }
 
+    case 'runtime': {
+      // The runtime view shows ACTIVATION, not health. The report keeps
+      // them apart (§10.1), so the table says "activation" and never
+      // implies that a running unit is a healthy one.
+      const obs = state.runtimeInfo?.observation;
+      const services = state.runtimeInfo?.services ?? [];
+
+      if (!obs) {
+        html += '<p class="dim">Loading the runtime state…</p>';
+      } else if (obs.kind !== 'observed') {
+        html +=
+          `<div class="notice" data-kind="${esc(obs.kind)}">` +
+          `<strong>${esc(obs.kind)}</strong> — ` +
+          `${esc(obs.message ?? obs.reason ?? 'the runtime state is unavailable')}</div>`;
+      } else {
+        html +=
+          `<div class="notice" data-kind="known"><strong>observed</strong> — ` +
+          `${esc(obs.scope)} at ${esc(obs.observedAt)} ` +
+          `<span class="badge" data-tone="ok">${esc(obs.freshness)}</span></div>`;
+        if (obs.warnings?.length) {
+          html +=
+            `<div class="notice" data-kind="unknown">` +
+            obs.warnings.map((w) => esc(w)).join('<br>') +
+            `</div>`;
+        }
+
+        if (state.showGraph) {
+          const tree: MachineNode = {
+            id: 'runtime-root',
+            label: 'Runtime',
+            sub: obs.scope,
+            kind: 'host',
+            children: services.slice(0, 20).map((s) => ({
+              id: `unit:${s.unit}`,
+              label: s.unit,
+              sub: s.running ? 'active' : s.activation,
+              kind: 'item' as const,
+            })),
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const rows = services.map((s) => [
+            `<span class="cell-name" data-id="unit:${esc(s.unit)}">${esc(s.unit)}</span>`,
+            `<span class="badge" data-tone="${s.running ? 'ok' : 'muted'}">${esc(s.activation)}</span>`,
+            `<span class="badge" data-tone="muted">${
+              s.enabled === undefined ? 'unknown' : s.enabled ? 'enabled' : 'disabled'
+            }</span>`,
+            // Health is explicitly unknown, never "passing".
+            `<span class="badge" data-tone="warn">health not checked</span>`,
+          ]);
+          html += table(['Unit', 'Activation', 'Enabled', 'Health'], rows);
+        }
+        countEl.textContent = `${services.length} units observed`;
+      }
+      break;
+    }
+
     case 'generations': {
       const gens = state.generations ?? [];
       if (state.generationsOutcome && state.generationsOutcome.kind !== 'known') {
@@ -1000,7 +1090,7 @@ async function boot(): Promise<void> {
 
   render();
 
-  // Load the store and the generations lazily.
+  // Load the store, the generations and the runtime state lazily.
   try {
     const [store, gens] = await Promise.all([api.store(), api.generations()]);
     state.storeInfo = {
@@ -1018,6 +1108,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the store view reports its own absence */
+  }
+
+  try {
+    const runtime = await api.runtime();
+    state.runtimeInfo = runtime as never;
+    render();
+  } catch {
+    /* the runtime view reports its own absence */
   }
 }
 

@@ -82,6 +82,38 @@ export const api = {
 
   job: (id: string) => getJson<Job>(`/api/jobs/${encodeURIComponent(id)}`),
 
+  /** The runtime view: the host's systemd state. */
+  runtime: (units?: string[]) =>
+    getJson<{
+      observation: {
+        kind: string;
+        freshness: string;
+        scope: string;
+        observedAt: string;
+        reason?: string;
+        message?: string;
+        warnings?: string[];
+        units?: Array<{
+          unit: string;
+          activeState: string;
+          subState: string;
+          loadState?: string;
+          unitFileState?: string;
+          description?: string;
+        }>;
+      };
+      services: Array<{
+        unit: string;
+        activation: string;
+        running: boolean;
+        enabled?: boolean;
+        healthChecked: boolean;
+        healthReason?: string;
+      }>;
+    }>(
+      `/api/runtime${units && units.length > 0 ? `?units=${encodeURIComponent(units.join(','))}` : ''}`,
+    ),
+
   /** The store view: the current generation and the whole local store. */
   store: () =>
     getJson<{

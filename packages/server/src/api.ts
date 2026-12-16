@@ -27,6 +27,8 @@ import {
   readConfigScopes,
   readCurrentGeneration,
   readLocalStore,
+  observeServiceActivation,
+  observeUnits,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -446,6 +448,29 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
       plans.delete(digest);
       sendJson(res, 200, result);
+      return;
+    }
+
+    // --- runtime observation ----------------------------------------------
+    // The runtime view reads the HOST's systemd, not the container's: the
+    // container has no systemd. The two are different machines, and the
+    // response says which one was observed.
+    if (path === '/api/runtime') {
+      const units = url.searchParams.get('units');
+      const unitList = units
+        ? units.split(',').map((u) => u.trim()).filter((u) => u !== '')
+        : undefined;
+
+      const outcome = await observeUnits(unitList, { timeoutMs: 15_000 });
+      const activation = await observeServiceActivation(
+        unitList ?? [],
+        { timeoutMs: 15_000 },
+      );
+
+      sendJson(res, 200, {
+        observation: outcome,
+        services: activation.services,
+      });
       return;
     }
 
