@@ -227,14 +227,21 @@ test('a source-owned assignment is refused at plan time', async () => {
 
 test('the plan digest changes when the plan changes', () => {
   const revisions = [{ file: 'a.nix', hash: 'h1' }];
-  const a = planDigest([{ file: 'a.nix', path: ['x'], hash: 'h2' }], revisions);
-  const b = planDigest([{ file: 'a.nix', path: ['x'], hash: 'h3' }], revisions);
-  const c = planDigest([{ file: 'a.nix', path: ['y'], hash: 'h2' }], revisions);
+  const change = (path: string[], hash: string) => ({
+    file: 'a.nix',
+    path,
+    summary: 'test',
+    diff: [],
+    hash,
+  });
+  const a = planDigest([change(['x'], 'h2')], revisions);
+  const b = planDigest([change(['x'], 'h3')], revisions);
+  const c = planDigest([change(['y'], 'h2')], revisions);
   assert.notEqual(a, b, 'a different content must give a different digest');
   assert.notEqual(a, c, 'a different path must give a different digest');
   assert.equal(
     a,
-    planDigest([{ file: 'a.nix', path: ['x'], hash: 'h2' }], revisions),
+    planDigest([change(['x'], 'h2')], revisions),
     'the same plan must give the same digest',
   );
 });

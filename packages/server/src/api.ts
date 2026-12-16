@@ -197,11 +197,18 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     // --- project ---------------------------------------------------------
     if (path === '/api/project') {
       const outcome = await cached('project', () => inspectProject(inspectOpts));
+
+      // The file the editor may change, when there is one. This is
+      // discovered, not assumed: the project must actually contain a
+      // configuration file, and the server must be pointed at it.
+      const editableFile = await findEditableFile(root);
+
       sendJson(res, 200, {
         path: root,
         attribute,
         systems:
           outcome.kind === 'known' ? outcome.value.systems : [],
+        editableFile,
         outcome,
       });
       return;
@@ -275,6 +282,53 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         option: outcome.kind === 'known' ? outcome.value : null,
         outcome,
       });
+      return;
+    }
+
+    // --- the hash of a file ----------------------------------------------
+    // The client needs the current hash of a file before it can plan an
+    // edit against it. Serving it from here guarantees that the hash the
+    // client uses is the one the server will validate against, so the two
+    // can never disagree.
+    if (path === '/api/file-hash') {
+      const file = url.searchParams.get('file');
+      if (!file) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected a "file" query parameter.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      // The path must stay inside the project root.
+      const resolved = resolve(root, file);
+      if (!resolved.startsWith(resolve(root))) {
+        sendJson(res, 403, {
+          kind: 'error',
+          category: 'permission-denied',
+          message: 'That file is outside the project.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      try {
+        const { readFile } = await import('node:fs/promises');
+        const content = await readFile(resolved, 'utf8');
+        const { contentHash } = await import('@nixcanvas/adapter');
+        sendJson(res, 200, { file, hash: contentHash(content) });
+      } catch (err) {
+        sendJson(res, 404, {
+          kind: 'error',
+          category: 'not-found',
+          message: `Could not read ${file}.`,
+          detail: err instanceof Error ? err.message : String(err),
+          evidence: 'derived',
+          completeness: 'error',
+        });
+      }
       return;
     }
 
@@ -426,6 +480,28 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       journal.close();
     },
   };
+}
+
+/**
+ * Find the configuration file the editor may change.
+ *
+ * The file must actually exist and be inside the project. When there is
+ * no such file, the editor reports that editing is unavailable rather
+ * than guessing.
+ */
+async function findEditableFile(root: string): Promise<string | null> {
+  const { existsSync } = await import('node:fs');
+  const candidates = [
+    'configuration.nix',
+    'hosts/home/configuration.nix',
+    'configuration/default.nix',
+  ];
+  for (const candidate of candidates) {
+    const resolved = resolve(root, candidate);
+    if (!resolved.startsWith(resolve(root))) continue;
+    if (existsSync(resolved)) return candidate;
+  }
+  return null;
 }
 
 /** Read and parse a JSON request body, with a size limit. */

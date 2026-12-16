@@ -356,3 +356,118 @@ pre.code {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- change review ---------- */
+
+.review {
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  width: min(620px, 96vw);
+  background: var(--bg-raised);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -18px 0 42px rgba(0,0,0,0.45);
+  display: flex;
+  flex-direction: column;
+  z-index: 30;
+}
+.review[hidden] { display: none; }
+
+.review header {
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.review h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.review header button {
+  margin-left: auto;
+  background: transparent; border: none; color: var(--text-dim);
+  font-size: 15px; cursor: pointer; padding: 2px 6px; border-radius: 4px;
+}
+.review header button:hover { background: var(--bg-inset); color: var(--text); }
+
+#review-body { overflow: auto; padding: 14px; flex: 1; }
+
+.review-actions {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.review-actions button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text);
+  cursor: pointer;
+}
+.review-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121f;
+  font-weight: 600;
+}
+.review-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.diff {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 0;
+  overflow-x: auto;
+  margin: 0 0 12px;
+}
+.diff div { padding: 0 12px; white-space: pre; }
+.diff .add { background: rgba(63, 185, 80, 0.12); color: #7ee787; }
+.diff .del { background: rgba(248, 81, 73, 0.12); color: #ffa198; }
+.diff .ctx { color: var(--text-faint); }
+
+.edit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.edit-row input[type="text"] {
+  flex: 1;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.edit-row input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.edit-row select {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 7px;
+}
+
+.cell-edit {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.cell-edit:hover { background: var(--bg-inset); border-color: var(--accent); }

@@ -27,7 +27,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { run } from './exec.ts';
+import { resolveNix, run } from './exec.ts';
 import {
   parseNixFile,
   quoteNixString,
@@ -231,7 +231,7 @@ export async function validateEditedSource(
   content: string,
   options: { cwd: string; nix?: string; timeoutMs?: number },
 ): Promise<{ valid: boolean; error?: string }> {
-  const nix = options.nix ?? 'nix';
+  const nix = options.nix ?? resolveNix();
   const result = await run(
     nix,
     ['--extra-experimental-features', 'nix-command', 'eval', '--expr', content],

@@ -59,6 +59,20 @@
       <div id="inspector-body"></div>
     </aside>
 
+    <!-- The change review panel. A plan is shown here before anything is
+         written, and the apply button quotes the plan's digest. -->
+    <aside id="review" class="review" hidden aria-label="Change review">
+      <header>
+        <h2 id="review-title">Change review</h2>
+        <button id="review-close" aria-label="Close change review">✕</button>
+      </header>
+      <div id="review-body"></div>
+      <footer class="review-actions">
+        <button id="review-apply" class="primary" disabled>Apply changes</button>
+        <button id="review-discard">Discard</button>
+      </footer>
+    </aside>
+
     <footer class="statusbar" id="statusbar">
       <span id="evidence-note"></span>
     </footer>

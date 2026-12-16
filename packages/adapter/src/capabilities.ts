@@ -11,7 +11,7 @@ import type {
   CapabilityReport,
   NixCapabilities,
 } from '@nixcanvas/protocol';
-import { run } from './exec.ts';
+import { resolveNix, run } from './exec.ts';
 
 export interface ProbeOptions {
   /** Directory to run probes in. */
@@ -31,7 +31,7 @@ export interface ProbeOptions {
 export async function probeCapabilities(
   opts: ProbeOptions,
 ): Promise<CapabilityReport> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const cwd = opts.cwd;
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const warnings: string[] = [];

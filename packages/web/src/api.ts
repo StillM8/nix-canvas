@@ -33,6 +33,8 @@ export interface OptionDetail {
 
 export interface ProjectInfo extends ProjectRef {
   systems: string[];
+  /** The file the editor may change, when there is one. */
+  editableFile?: string | null;
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -79,4 +81,78 @@ export const api = {
     ),
 
   job: (id: string) => getJson<Job>(`/api/jobs/${encodeURIComponent(id)}`),
+
+  /** The current hash of a file, used to plan an edit against it. */
+  fileHash: (file: string) =>
+    getJson<{ file: string; hash: string }>(
+      `/api/file-hash?file=${encodeURIComponent(file)}`,
+    ),
+
+  /**
+   * Plan a set of changes. Planning never writes.
+   */
+  plan: (edits: PlannedEdit[]) =>
+    postJson<ChangePlan>('/api/plan', { edits }),
+
+  /**
+   * Apply a plan by its digest.
+   *
+   * The digest, not the content, is what is authorised — so an approval
+   * granted for one change cannot be spent on another.
+   */
+  apply: (digest: string) =>
+    postJson<{ kind: string; files: string[]; planId: string }>('/api/apply', {
+      digest,
+    }),
 };
+
+/** One requested change. */
+export interface PlannedEdit {
+  file: string;
+  path: string[];
+  value: EditValue;
+  expectedHash: string;
+}
+
+/** A value that can be written into a Nix file. */
+export type EditValue =
+  | { kind: 'string'; value: string }
+  | { kind: 'int'; value: number }
+  | { kind: 'float'; value: number }
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'null' }
+  | { kind: 'list'; value: EditValue[] }
+  | { kind: 'attrset'; value: Record<string, EditValue> };
+
+export interface ChangePlan {
+  id: string;
+  digest: string;
+  revisions: Array<{ file: string; hash: string }>;
+  changes: Array<{
+    file: string;
+    path: string[];
+    summary: string;
+    diff: string[];
+    content?: string;
+    hash?: string;
+    rejection?: { category: string; reason: string; detail?: string };
+  }>;
+  applicable: boolean;
+  warnings: string[];
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await response.json()) as T & {
+    kind?: string;
+    message?: string;
+  };
+  if (!response.ok) {
+    throw new Error(parsed.message ?? `${response.status} ${response.statusText}`);
+  }
+  return parsed;
+}

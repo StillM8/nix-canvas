@@ -14,7 +14,7 @@
  *    relationships in text.
  */
 
-import { api } from './api.ts';
+import { api, type ChangePlan, type EditValue } from './api.ts';
 import type { ModuleNode, OptionValue, PackageRef } from '@nixcanvas/protocol';
 
 type ViewName = 'machine' | 'packages' | 'modules' | 'options' | 'generations';
@@ -44,6 +44,12 @@ interface State {
   lastOutcomeKind: string;
   moduleOutcome: unknown;
   packageOutcome: unknown;
+  /** The plan awaiting review, if any. */
+  pendingPlan: ChangePlan | null;
+  /** What the server reports about the project. */
+  projectInfo: { editableFile?: string | null } | null;
+  /** The file the current edit applies to, and its current hash. */
+  editTarget: { file: string; hash: string } | null;
 }
 
 const state: State = {
@@ -58,6 +64,9 @@ const state: State = {
   lastOutcomeKind: 'unknown',
   moduleOutcome: null,
   packageOutcome: null,
+  pendingPlan: null,
+  editTarget: null,
+  projectInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -593,17 +602,14 @@ function render(): void {
     }
 
     case 'options': {
-      const options = [
-        ['networking.hostName', 'string'],
-        ['time.timeZone', 'string'],
-        ['environment.systemPackages', 'list of package'],
-        ['services.openssh.enable', 'boolean'],
-        ['services.openssh.ports', 'list of integer'],
-        ['services.openssh.openFirewall', 'boolean'],
-        ['services.nginx.enable', 'boolean'],
-        ['services.nginx.virtualHosts', 'submodule'],
-        ['services.printing.enable', 'boolean'],
-        ['nix.settings.experimental-features', 'list of string'],
+      const options: Array<[string, string, 'string' | 'int' | 'bool']> = [
+        ['networking.hostName', 'string', 'string'],
+        ['time.timeZone', 'string', 'string'],
+        ['services.openssh.enable', 'boolean', 'bool'],
+        ['services.openssh.ports', 'list of integer', 'int'],
+        ['services.openssh.openFirewall', 'boolean', 'bool'],
+        ['services.nginx.enable', 'boolean', 'bool'],
+        ['services.printing.enable', 'boolean', 'bool'],
       ];
       const filtered = options.filter(([p]) => matchesFilter(p));
       if (state.showTable) {
@@ -611,8 +617,11 @@ function render(): void {
           `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`,
           `<span class="mono dim">${esc(t)}</span>`,
           `<span class="badge" data-tone="muted">evaluated on open</span>`,
+          `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
+            t.startsWith('list') ? 'int' : t,
+          )}">edit</button>`,
         ]);
-        html += table(['Option', 'Type', 'State'], rows);
+        html += table(['Option', 'Type', 'State', ''], rows);
       }
       countEl.textContent = `${filtered.length} options`;
       break;
@@ -640,6 +649,14 @@ function render(): void {
       }
     });
   });
+  main.querySelectorAll<HTMLButtonElement>('.cell-edit').forEach((el) => {
+    const optionPath = el.dataset.edit;
+    const kind = el.dataset.kind;
+    if (!optionPath || !kind) return;
+    el.addEventListener('click', () => {
+      void promptForEdit(optionPath, kind as 'string' | 'int' | 'bool');
+    });
+  });
   main.querySelectorAll<HTMLElement>('.cell-name').forEach((el) => {
     const id = el.dataset.id;
     if (!id) return;
@@ -661,6 +678,184 @@ function select(id: string): void {
   void inspectSelected(id);
 }
 
+// ------------------------------------------------------------------ editing
+
+/**
+ * Ask for a new value for an option, then plan the change.
+ *
+ * The edit goes through the PLAN path, so the user always sees the diff
+ * before anything is written.
+ */
+async function promptForEdit(
+  optionPath: string,
+  kind: 'string' | 'int' | 'bool',
+): Promise<void> {
+  const project = state.projectInfo;
+  if (!project?.editableFile) {
+    reviewTitle.textContent = 'Change review';
+    reviewBody.innerHTML =
+      `<div class="notice" data-kind="unknown"><strong>not editable</strong> — ` +
+      `The server did not report a file it can edit for this project. ` +
+      `Editing is only available for a project the server was pointed at.</div>`;
+    reviewApply.disabled = true;
+    review.hidden = false;
+    review.setAttribute('aria-hidden', 'false');
+    return;
+  }
+
+  let raw = '';
+  if (kind === 'bool') {
+    raw = window.prompt(`Set ${optionPath} to (true/false):`, 'true') ?? '';
+    if (raw.trim() === '') return;
+    const value: EditValue = {
+      kind: 'bool',
+      value: raw.trim() === 'true',
+    };
+    await requestEdit(project.editableFile, optionPath.split('.'), value);
+    return;
+  }
+
+  const prompt = kind === 'int' ? 'a number' : 'a string';
+  raw = window.prompt(`Set ${optionPath} to ${prompt}:`, '') ?? '';
+  if (raw.trim() === '') return;
+
+  const value: EditValue =
+    kind === 'int'
+      ? { kind: 'int', value: Number(raw.trim()) }
+      : { kind: 'string', value: raw };
+
+  await requestEdit(project.editableFile, optionPath.split('.'), value);
+}
+
+const review = $<HTMLElement>('review');
+const reviewTitle = $<HTMLElement>('review-title');
+const reviewBody = $<HTMLElement>('review-body');
+const reviewApply = $<HTMLButtonElement>('review-apply');
+const reviewDiscard = $<HTMLButtonElement>('review-discard');
+
+/** Show the change review panel. */
+function showReview(plan: ChangePlan): void {
+  state.pendingPlan = plan;
+  reviewTitle.textContent = `Change review — ${plan.changes.length} change(s)`;
+
+  const body: string[] = [];
+
+  if (plan.warnings.length > 0) {
+    body.push(
+      `<div class="notice" data-kind="unknown">${plan.warnings
+        .map((w) => esc(w))
+        .join('<br>')}</div>`,
+    );
+  }
+
+  for (const change of plan.changes) {
+    body.push(`<div class="insp-section">`);
+    body.push(`<h3>${esc(change.file)} — ${esc(change.path.join('.'))}</h3>`);
+
+    if (change.rejection) {
+      body.push(
+        `<div class="notice" data-kind="error"><strong>${esc(
+          change.rejection.category,
+        )}</strong> — ${esc(change.rejection.reason)}` +
+          (change.rejection.detail
+            ? `<br><span class="dim">${esc(change.rejection.detail.slice(0, 300))}</span>`
+            : '') +
+          `</div>`,
+      );
+    } else {
+      body.push(`<p class="dim">${esc(change.summary)}</p>`);
+      body.push(renderDiff(change.diff));
+    }
+    body.push(`</div>`);
+  }
+
+  body.push(
+    `<div class="insp-section"><h3>Plan digest</h3>` +
+      `<pre class="code">${esc(plan.digest)}</pre>` +
+      `<p class="dim">Applying is authorised by this digest. If the file changes ` +
+      `before it is applied, the apply is refused.</p></div>`,
+  );
+
+  reviewBody.innerHTML = body.join('');
+  reviewApply.disabled = !plan.applicable;
+  review.hidden = false;
+  review.setAttribute('aria-hidden', 'false');
+}
+
+/** Render a diff. */
+function renderDiff(diff: string[]): string {
+  const rows = diff.map((line) => {
+    const kind =
+      line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
+    return `<div class="${kind}">${esc(line)}</div>`;
+  });
+  return `<div class="diff">${rows.join('')}</div>`;
+}
+
+function hideReview(): void {
+  review.hidden = true;
+  review.setAttribute('aria-hidden', 'true');
+  state.pendingPlan = null;
+}
+
+/**
+ * Request a plan for an edit, and show it for review.
+ *
+ * The client never computes the expected hash itself: it asks the server
+ * for the file's current hash, so the hash the edit is based on is
+ * always the one the server will validate against.
+ */
+async function requestEdit(
+  file: string,
+  path: string[],
+  value: EditValue,
+): Promise<void> {
+  try {
+    const { hash } = await api.fileHash(file);
+    const plan = await api.plan([
+      { file, path, value, expectedHash: hash },
+    ]);
+    showReview(plan);
+  } catch (err) {
+    reviewBody.innerHTML =
+      `<div class="notice" data-kind="error"><strong>error</strong> — ${esc(
+        err instanceof Error ? err.message : String(err),
+      )}</div>`;
+    reviewTitle.textContent = 'Change review';
+    reviewApply.disabled = true;
+    review.hidden = false;
+    review.setAttribute('aria-hidden', 'false');
+  }
+}
+
+/** Apply the pending plan. */
+async function applyPendingPlan(): Promise<void> {
+  const plan = state.pendingPlan;
+  if (!plan) return;
+  reviewApply.disabled = true;
+  try {
+    const result = await api.apply(plan.digest);
+    reviewBody.innerHTML =
+      `<div class="notice" data-kind="known"><strong>applied</strong> — ` +
+      `wrote ${esc(result.files.join(', '))}. ` +
+      `The change set is now part of the project source.</div>`;
+    // The cached inspection is now stale.
+    state.modules = [];
+    state.packages = [];
+    hideReview();
+    void boot();
+  } catch (err) {
+    reviewBody.innerHTML =
+      `<div class="notice" data-kind="error"><strong>refused</strong> — ${esc(
+        err instanceof Error ? err.message : String(err),
+      )}</div>`;
+  }
+}
+
+$('review-close').addEventListener('click', hideReview);
+reviewDiscard.addEventListener('click', hideReview);
+reviewApply.addEventListener('click', () => void applyPendingPlan());
+
 // -------------------------------------------------------------------- boot
 
 async function boot(): Promise<void> {
@@ -680,6 +875,13 @@ async function boot(): Promise<void> {
   } catch (err) {
     setStatus('error', err instanceof Error ? err.message : String(err));
     evidenceNote.textContent = 'capability probe failed';
+  }
+
+  try {
+    const project = await api.project();
+    state.projectInfo = project;
+  } catch {
+    // Editing will report that it is unavailable.
   }
 
   try {

@@ -8,6 +8,9 @@
  */
 
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ErrorCategory } from '@nixcanvas/protocol';
 
 export interface ExecOptions {
@@ -41,6 +44,40 @@ export class ExecError extends Error {
     this.category = category;
     this.detail = detail;
   }
+}
+
+/**
+ * Find the `nix` binary to use.
+ *
+ * The host deliberately has no Nix. The project ships a wrapper at
+ * `scripts/bin/nix` that forwards into the isolated container, so the
+ * tool works without the operator having to modify PATH. An explicit
+ * NC_NIX environment variable wins, then the wrapper next to the
+ * project, then whatever is on PATH.
+ */
+let cachedNixPath: string | null | undefined;
+
+export function resolveNix(): string {
+  if (cachedNixPath !== undefined) return cachedNixPath ?? 'nix';
+
+  const explicit = process.env.NC_NIX;
+  if (explicit) {
+    cachedNixPath = explicit;
+    return cachedNixPath;
+  }
+
+  // Look for the wrapper relative to the project root. The package lives
+  // at <root>/packages/adapter/src, so the wrapper is four levels up.
+  const here = dirname(fileURLToPath(import.meta.url));
+  const projectRoot = resolve(here, '../../..');
+  const wrapper = resolve(projectRoot, 'scripts/bin/nix');
+  if (existsSync(wrapper)) {
+    cachedNixPath = wrapper;
+    return cachedNixPath;
+  }
+
+  cachedNixPath = null;
+  return 'nix';
 }
 
 /**

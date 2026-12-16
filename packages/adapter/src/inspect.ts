@@ -23,7 +23,7 @@ import type {
   ProjectRef,
   StoreObject,
 } from '@nixcanvas/protocol';
-import { ExecError, run } from './exec.ts';
+import { ExecError, resolveNix, run } from './exec.ts';
 
 export interface InspectOptions {
   project: ProjectRef;
@@ -87,7 +87,7 @@ async function evalJson(
   opts: InspectOptions,
   applyFn: string,
 ): Promise<Outcome<unknown>> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
     ['eval', '--json', '--show-trace', installable(opts.project), '--apply', applyFn],
@@ -553,7 +553,7 @@ export async function inspectClosure(
   storePath: string,
   jsonFormat = 2,
 ): Promise<Outcome<StoreObject[]>> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
     [
@@ -632,7 +632,7 @@ export async function inspectWhyDepends(
   root: string,
   dependency: string,
 ): Promise<Outcome<string[]>> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const result = await run(nix, ['why-depends', '--precise', root, dependency], {
     cwd: opts.cwd,
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
@@ -661,7 +661,7 @@ export async function inspectWhyDepends(
 export async function inspectGenerations(
   opts: InspectOptions,
 ): Promise<Outcome<Generation[]>> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const result = await run(nix, ['profile', 'list'], {
     cwd: opts.cwd,
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
@@ -726,7 +726,7 @@ export function parseProfileList(stdout: string): Generation[] {
 export async function inspectProject(
   opts: InspectOptions,
 ): Promise<Outcome<{ systems: string[] }>> {
-  const nix = opts.nix ?? 'nix';
+  const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
     ['flake', 'show', '--json', '--all-systems'],
