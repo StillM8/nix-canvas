@@ -23,6 +23,8 @@ type ViewName =
   | 'modules'
   | 'options'
   | 'store'
+  | 'network'
+  | 'storage'
   | 'build'
   | 'runtime'
   | 'generations';
@@ -38,6 +40,8 @@ const VIEWS: View[] = [
   { id: 'modules', label: 'Modules' },
   { id: 'options', label: 'Options' },
   { id: 'store', label: 'Store' },
+  { id: 'network', label: 'Network' },
+  { id: 'storage', label: 'Storage' },
   { id: 'build', label: 'Build' },
   { id: 'runtime', label: 'Runtime' },
   { id: 'generations', label: 'Generations' },
@@ -79,6 +83,29 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  networkInfo: {
+    limits: string[];
+    interfaces: Array<{ name: string; addresses: string[]; mtu?: number; up?: boolean }>;
+    listeners: Array<{ service: string; protocol: string; port?: number; address?: string }>;
+    policies: Array<{
+      option: string;
+      allowedTcpPorts: number[];
+      allowedUdpPorts: number[];
+      enabled: boolean;
+    }>;
+  } | null;
+  storageInfo: {
+    limits: string[];
+    volumes: Array<{
+      mountPoint: string;
+      device?: string;
+      fsType?: string;
+      enable?: boolean;
+      readOnly?: boolean;
+    }>;
+    devices: Array<{ path: string; type?: string; size?: string; fsType?: string }>;
+    dataDirs: string[];
+  } | null;
   buildInfo: {
     outcome: { kind: string; reason?: string; message?: string };
     nodes: Array<{
@@ -142,6 +169,8 @@ const state: State = {
   generationsOutcome: null,
   runtimeInfo: null,
   buildInfo: null,
+  networkInfo: null,
+  storageInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -762,6 +791,123 @@ function render(): void {
       break;
     }
 
+    case 'network': {
+      const net = state.networkInfo;
+      if (!net) {
+        html += '<p class="dim">Reading the declared network…</p>';
+      } else {
+        const limits = net.limits ?? [];
+        html += limits
+          .map(
+            (l) =>
+              `<div class="notice" data-kind="unknown">${esc(l)}</div>`,
+          )
+          .join('');
+
+        if (state.showGraph) {
+          const tree: MachineNode = {
+            id: 'net-root',
+            label: 'Network',
+            sub: `${net.interfaces.length} interfaces, ${net.listeners.length} listeners`,
+            kind: 'host',
+            children: [
+              {
+                id: 'net:listeners',
+                label: 'Declared listeners',
+                sub: `${net.listeners.length}`,
+                kind: 'group',
+                children: net.listeners.slice(0, 14).map((l) => ({
+                  id: `listener:${l.service}:${l.port ?? ''}`,
+                  label: `${l.service}:${l.port ?? '?'}`,
+                  sub: l.protocol,
+                  kind: 'item' as const,
+                })),
+              },
+              {
+                id: 'net:interfaces',
+                label: 'Declared interfaces',
+                sub: `${net.interfaces.length}`,
+                kind: 'group',
+                children: net.interfaces.slice(0, 10).map((i) => ({
+                  id: `iface:${i.name}`,
+                  label: i.name,
+                  sub: i.addresses.join(', ') || 'no address',
+                  kind: 'item' as const,
+                })),
+              },
+              {
+                id: 'net:policies',
+                label: 'Firewall policies',
+                sub: `${net.policies.length}`,
+                kind: 'group',
+              },
+            ],
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const rows = net.listeners.map((l) => [
+            `<span class="cell-name" data-id="listener:${esc(l.service)}:${esc(l.port ?? '')}">${esc(l.service)}</span>`,
+            `<span class="mono">${esc(l.port ?? '—')}</span>`,
+            `<span class="badge">${esc(l.protocol)}</span>`,
+            `<span class="mono dim">${esc(l.address ?? 'any')}</span>`,
+          ]);
+          html += table(['Service', 'Port', 'Protocol', 'Address'], rows);
+
+          const ifaceRows = net.interfaces.map((i) => [
+            `<span class="cell-name" data-id="iface:${esc(i.name)}">${esc(i.name)}</span>`,
+            `<span class="mono dim">${esc(i.addresses.join(', ') || '—')}</span>`,
+            `<span class="mono dim">${i.mtu ?? '—'}</span>`,
+          ]);
+          html += table(['Interface', 'Addresses', 'MTU'], ifaceRows);
+        }
+        countEl.textContent = `${net.listeners.length} listeners, ${net.interfaces.length} interfaces`;
+      }
+      break;
+    }
+
+    case 'storage': {
+      const sto = state.storageInfo;
+      if (!sto) {
+        html += '<p class="dim">Reading the declared storage…</p>';
+      } else {
+        html += (sto.limits ?? [])
+          .map((l) => `<div class="notice" data-kind="unknown">${esc(l)}</div>`)
+          .join('');
+
+        if (state.showGraph) {
+          const tree: MachineNode = {
+            id: 'storage-root',
+            label: 'Storage',
+            sub: `${sto.volumes.length} volumes, ${sto.devices.length} devices`,
+            kind: 'host',
+            children: sto.volumes.map((v) => ({
+              id: `vol:${v.mountPoint}`,
+              label: v.mountPoint,
+              sub: `${v.fsType ?? '?'} on ${v.device ?? 'unknown device'}`,
+              kind: 'item' as const,
+            })),
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const rows = sto.volumes.map((v) => [
+            `<span class="cell-name" data-id="vol:${esc(v.mountPoint)}">${esc(v.mountPoint)}</span>`,
+            `<span class="mono dim">${esc(v.device ?? '—')}</span>`,
+            `<span class="mono">${esc(v.fsType ?? '—')}</span>`,
+            `<span class="badge" data-tone="${v.enable ? 'ok' : 'muted'}">${
+              v.enable ? 'mounted at boot' : 'not mounted at boot'
+            }</span>`,
+          ]);
+          html += table(['Mount point', 'Device', 'Type', 'State'], rows);
+        }
+        countEl.textContent = `${sto.volumes.length} volumes, ${sto.devices.length} devices`;
+      }
+      break;
+    }
+
     case 'build': {
       // The build graph: what a rebuild would actually build. The graph is
       // shown as a hierarchy of the derivations with the most inputs,
@@ -1195,6 +1341,15 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the runtime view reports its own absence */
+  }
+
+  try {
+    const [network, storage] = await Promise.all([api.network(), api.storage()]);
+    state.networkInfo = network as never;
+    state.storageInfo = storage as never;
+    render();
+  } catch {
+    /* the views report their own absence */
   }
 
   try {

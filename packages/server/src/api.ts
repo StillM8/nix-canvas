@@ -30,6 +30,8 @@ import {
   observeServiceActivation,
   observeUnits,
   readToplevelGraph,
+  readNetworkView,
+  readStorageView,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -449,6 +451,44 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
       plans.delete(digest);
       sendJson(res, 200, result);
+      return;
+    }
+
+    // --- the network view --------------------------------------------------
+    if (path === '/api/network') {
+      const outcome = await cached('network', () =>
+        readNetworkView({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        interfaces: outcome.kind === 'known' ? outcome.value.interfaces : [],
+        listeners: outcome.kind === 'known' ? outcome.value.listeners : [],
+        policies: outcome.kind === 'known' ? outcome.value.policies : [],
+        limits: outcome.kind === 'known' ? outcome.value.limits : [],
+      });
+      return;
+    }
+
+    // --- the storage view --------------------------------------------------
+    if (path === '/api/storage') {
+      const outcome = await cached('storage', () =>
+        readStorageView({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        volumes: outcome.kind === 'known' ? outcome.value.volumes : [],
+        devices: outcome.kind === 'known' ? outcome.value.devices : [],
+        dataDirs: outcome.kind === 'known' ? outcome.value.dataDirs : [],
+        limits: outcome.kind === 'known' ? outcome.value.limits : [],
+      });
       return;
     }
 

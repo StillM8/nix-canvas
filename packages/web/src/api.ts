@@ -82,6 +82,47 @@ export const api = {
 
   job: (id: string) => getJson<Job>(`/api/jobs/${encodeURIComponent(id)}`),
 
+  /** The network view: the declared interfaces, listeners and policies. */
+  network: () =>
+    getJson<{
+      outcome: { kind: string; reason?: string; message?: string };
+      interfaces: Array<{
+        name: string;
+        addresses: string[];
+        mtu?: number;
+        up?: boolean;
+      }>;
+      listeners: Array<{
+        service: string;
+        protocol: string;
+        port?: number;
+        address?: string;
+      }>;
+      policies: Array<{
+        option: string;
+        allowedTcpPorts: number[];
+        allowedUdpPorts: number[];
+        enabled: boolean;
+      }>;
+      limits: string[];
+    }>('/api/network'),
+
+  /** The storage view: the declared volumes and devices. */
+  storage: () =>
+    getJson<{
+      outcome: { kind: string; reason?: string; message?: string };
+      volumes: Array<{
+        mountPoint: string;
+        device?: string;
+        fsType?: string;
+        enable?: boolean;
+        readOnly?: boolean;
+      }>;
+      devices: Array<{ path: string; type?: string; size?: string; fsType?: string }>;
+      dataDirs: string[];
+      limits: string[];
+    }>('/api/storage'),
+
   /** The build view: the derivation graph of the system's toplevel. */
   build: () =>
     getJson<{
