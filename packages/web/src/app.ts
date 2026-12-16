@@ -15,10 +15,20 @@
  */
 
 import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
+
+/** A machine in the fleet view. */
+interface FleetMachine {
+  attribute: string;
+  name?: string;
+  system?: string;
+  roles: string[];
+  tags: string[];
+}
 import type { ModuleNode, OptionValue, PackageRef } from '@nixcanvas/protocol';
 
 type ViewName =
   | 'machine'
+  | 'fleet'
   | 'packages'
   | 'modules'
   | 'options'
@@ -38,6 +48,7 @@ interface View {
 
 const VIEWS: View[] = [
   { id: 'machine', label: 'Machine' },
+  { id: 'fleet', label: 'Fleet' },
   { id: 'packages', label: 'Packages' },
   { id: 'modules', label: 'Modules' },
   { id: 'options', label: 'Options' },
@@ -87,6 +98,18 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  fleetInfo: {
+    limits: string[];
+    machines: Array<{
+      attribute: string;
+      name?: string;
+      system?: string;
+      roles: string[];
+      tags: string[];
+    }>;
+    roles: string[];
+    tags: string[];
+  } | null;
   historyInfo: {
     history: {
       kind: string;
@@ -225,6 +248,7 @@ const state: State = {
   storageInfo: null,
   securityInfo: null,
   historyInfo: null,
+  fleetInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -666,6 +690,65 @@ function render(): void {
         );
       }
       countEl.textContent = `${rows.length} nodes`;
+      break;
+    }
+
+    case 'fleet': {
+      const fleet = state.fleetInfo;
+      if (!fleet) {
+        html += '<p class="dim">Reading the fleet…</p>';
+      } else {
+        html += (fleet.limits ?? [])
+          .map((l) => `<div class="notice" data-kind="unknown">${esc(l)}</div>`)
+          .join('');
+
+        if (state.showGraph) {
+          // The machines, grouped by role. A machine with several roles
+          // appears under each of them, which is what a fleet means by a
+          // role.
+          const byRole = new Map<string, FleetMachine[]>();
+          for (const machine of fleet.machines) {
+            const roles = machine.roles.length > 0 ? machine.roles : ['(no role)'];
+            for (const role of roles) {
+              const list = byRole.get(role) ?? [];
+              list.push(machine);
+              byRole.set(role, list);
+            }
+          }
+          const tree: MachineNode = {
+            id: 'fleet-root',
+            label: 'Fleet',
+            sub: `${fleet.machines.length} machines, ${byRole.size} roles`,
+            kind: 'host',
+            children: [...byRole.entries()].map(([role, list]) => ({
+              id: `role:${role}`,
+              label: role,
+              sub: `${list.length} machine(s)`,
+              kind: 'group' as const,
+              children: list.map((m) => ({
+                id: `machine:${m.attribute}`,
+                label: m.name ?? m.attribute,
+                sub: m.tags.join(', ') || m.attribute,
+                kind: 'item' as const,
+              })),
+            })),
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const rows = fleet.machines.map((m) => [
+            `<span class="cell-name" data-id="machine:${esc(m.attribute)}">${esc(
+              m.name ?? m.attribute,
+            )}</span>`,
+            `<span class="mono dim">${esc(m.attribute)}</span>`,
+            `<span class="mono">${esc(m.roles.join(', ') || '—')}</span>`,
+            `<span class="mono dim">${esc(m.tags.join(', ') || '—')}</span>`,
+          ]);
+          html += table(['Machine', 'Attribute', 'Roles', 'Tags'], rows);
+        }
+        countEl.textContent = `${fleet.machines.length} machines, ${fleet.roles.length} roles`;
+      }
       break;
     }
 
@@ -1730,6 +1813,14 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the views report their own absence */
+  }
+
+  try {
+    const fleet = await api.fleet();
+    state.fleetInfo = fleet as never;
+    render();
+  } catch {
+    /* the view reports its own absence */
   }
 
   try {

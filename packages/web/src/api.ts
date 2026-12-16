@@ -154,6 +154,22 @@ export const api = {
       limits: string[];
     }>('/api/storage'),
 
+  /** The fleet view: the machines the flake declares. */
+  fleet: () =>
+    getJson<{
+      outcome: { kind: string; reason?: string; message?: string };
+      machines: Array<{
+        attribute: string;
+        name?: string;
+        system?: string;
+        roles: string[];
+        tags: string[];
+      }>;
+      roles: string[];
+      tags: string[];
+      limits: string[];
+    }>('/api/fleet'),
+
   /** The change and history view: source history, working tree, rollout. */
   history: () =>
     getJson<{

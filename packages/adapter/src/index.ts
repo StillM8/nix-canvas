@@ -9,3 +9,4 @@ export * from './build.ts';
 export * from './system.ts';
 export * from './security.ts';
 export * from './history.ts';
+export * from './fleet.ts';

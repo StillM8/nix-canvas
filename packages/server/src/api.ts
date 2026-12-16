@@ -31,6 +31,7 @@ import {
   observeUnits,
   readToplevelGraph,
   readNetworkView,
+  readFleetView,
   readGitHistory,
   readSecurityView,
   readStorageView,
@@ -527,6 +528,24 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         volumes: outcome.kind === 'known' ? outcome.value.volumes : [],
         devices: outcome.kind === 'known' ? outcome.value.devices : [],
         dataDirs: outcome.kind === 'known' ? outcome.value.dataDirs : [],
+        limits: outcome.kind === 'known' ? outcome.value.limits : [],
+      });
+      return;
+    }
+
+    // --- the fleet view ----------------------------------------------------
+    // The fleet is read from the flake's own outputs. No fleet tool is
+    // required: Clan is an optional adapter, and its inventory format is
+    // internal, so it is not read here.
+    if (path === '/api/fleet') {
+      const outcome = await cached('fleet', () =>
+        readFleetView({ cwd: root, timeoutMs: opts.timeoutMs }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        machines: outcome.kind === 'known' ? outcome.value.machines : [],
+        roles: outcome.kind === 'known' ? outcome.value.roles : [],
+        tags: outcome.kind === 'known' ? outcome.value.tags : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
       });
       return;
