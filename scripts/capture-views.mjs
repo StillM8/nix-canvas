@@ -50,7 +50,9 @@ async function findTarget() {
 }
 
 const wsUrl = await findTarget();
-const { WebSocket } = await import('node:ws').catch(() => ({ WebSocket: globalThis.WebSocket }));
+const { WebSocket } = await import('node:ws').catch(() => ({
+  WebSocket: globalThis.WebSocket,
+}));
 const ws = new WebSocket(wsUrl);
 
 let nextId = 1;
@@ -107,9 +109,7 @@ for (const view of views) {
   }
 
   // Capture any console error the view produced.
-  const errors = await evaluate(
-    `JSON.stringify((window.__ncErrors || []))`,
-  );
+  const errors = await evaluate(`JSON.stringify((window.__ncErrors || []))`);
   if (errors && errors !== '[]') {
     console.log(`  !! ${view} console errors: ${errors}`);
   }

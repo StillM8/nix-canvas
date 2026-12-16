@@ -170,7 +170,7 @@ export async function readFleetView(
         'This is the fleet the FLAKE declares. It is not a live ' +
           'inventory: a machine that is declared but not running is still ' +
           'listed here.',
-        'Roles and tags are read from each machine\'s own metadata. A ' +
+        "Roles and tags are read from each machine's own metadata. A " +
           'machine that declares none simply has none.',
         'No fleet tool is required. Clan is an optional adapter, and its ' +
           'inventory format is internal, so it is not read here.',
@@ -217,8 +217,12 @@ export function parseFleetMetadata(text: string): {
   roles: string[];
   tags: string[];
 } {
-  const out: { name?: string; system?: string; roles: string[]; tags: string[] } =
-    { roles: [], tags: [] };
+  const out: {
+    name?: string;
+    system?: string;
+    roles: string[];
+    tags: string[];
+  } = { roles: [], tags: [] };
 
   for (const line of text.split('\n')) {
     const trimmed = line.trim();

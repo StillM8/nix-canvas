@@ -8,10 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  parseVersion,
-  readExperimentalFeatures,
-} from '../src/capabilities.ts';
+import { parseVersion, readExperimentalFeatures } from '../src/capabilities.ts';
 import {
   parseProfileList,
   quoteSegment,
@@ -88,12 +85,18 @@ test('classifyNixError maps stderr onto stable categories', () => {
   assert.equal(classifyNixError('error: timeout'), 'timeout');
   assert.equal(classifyNixError("option `x' does not exist"), 'not-found');
   assert.equal(classifyNixError('permission denied'), 'permission-denied');
-  assert.equal(classifyNixError('error: syntax error, unexpected'), 'parse-failed');
+  assert.equal(
+    classifyNixError('error: syntax error, unexpected'),
+    'parse-failed',
+  );
   assert.equal(
     classifyNixError("experimental Nix feature 'nix-command' is disabled"),
     'unsupported',
   );
-  assert.equal(classifyNixError('error: assertion failed'), 'evaluation-failed');
+  assert.equal(
+    classifyNixError('error: assertion failed'),
+    'evaluation-failed',
+  );
 });
 
 test('parseProfileList reads names and store paths', () => {

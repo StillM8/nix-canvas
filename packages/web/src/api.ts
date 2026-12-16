@@ -26,7 +26,8 @@ import type {
  * The editor's kinds are its own, not Nix's: the editor may only write
  * what it can write correctly.
  */
-export type EditKind = 'string' | 'int' | 'bool' | 'list-of-int' | 'list-of-string';
+export type EditKind =
+  'string' | 'int' | 'bool' | 'list-of-int' | 'list-of-string';
 
 export interface OptionDetail {
   path: AttrPath;
@@ -54,8 +55,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 export const api = {
-  health: () =>
-    getJson<{ ok: boolean; nix: unknown }>('/api/health'),
+  health: () => getJson<{ ok: boolean; nix: unknown }>('/api/health'),
 
   capabilities: () => getJson<CapabilityReport>('/api/capabilities'),
 
@@ -149,7 +149,12 @@ export const api = {
         enable?: boolean;
         readOnly?: boolean;
       }>;
-      devices: Array<{ path: string; type?: string; size?: string; fsType?: string }>;
+      devices: Array<{
+        path: string;
+        type?: string;
+        size?: string;
+        fsType?: string;
+      }>;
       dataDirs: string[];
       limits: string[];
     }>('/api/storage'),
@@ -289,8 +294,7 @@ export const api = {
   /**
    * Plan a set of changes. Planning never writes.
    */
-  plan: (edits: PlannedEdit[]) =>
-    postJson<ChangePlan>('/api/plan', { edits }),
+  plan: (edits: PlannedEdit[]) => postJson<ChangePlan>('/api/plan', { edits }),
 
   /**
    * Apply a plan by its digest.
@@ -350,7 +354,9 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     message?: string;
   };
   if (!response.ok) {
-    throw new Error(parsed.message ?? `${response.status} ${response.statusText}`);
+    throw new Error(
+      parsed.message ?? `${response.status} ${response.statusText}`,
+    );
   }
   return parsed;
 }

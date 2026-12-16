@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck every package
         run: npm run typecheck
 
+      - name: Check the formatting
+        run: npm run format:check
+
   test:
     name: Test (Nix 2.35.6)
     runs-on: ubuntu-latest

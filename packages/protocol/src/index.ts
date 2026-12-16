@@ -232,12 +232,7 @@ export interface CapabilityReport {
 
 /** A job phase in the durable execution model (report §9.3). */
 export type JobPhase =
-  | 'queued'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled'
-  | 'unknown';
+  'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
 export interface Job {
   id: string;

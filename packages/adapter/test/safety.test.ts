@@ -26,7 +26,10 @@ import type { ProjectRef } from '@nixcanvas/protocol';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CWD = path.resolve(HERE, '../../../fixtures');
-const project: ProjectRef = { path: CWD, attribute: 'nixosConfigurations.host' };
+const project: ProjectRef = {
+  path: CWD,
+  attribute: 'nixosConfigurations.host',
+};
 
 test('the inspection environment prohibits import-from-derivation', async () => {
   const report = await probeCapabilities({ cwd: CWD });
@@ -91,7 +94,10 @@ test('inspection does not build anything', async () => {
       ['path-info', '--json', '--json-format', '1', path],
       { cwd: CWD, encoding: 'utf8', timeout: 60_000 },
     );
-    const parsed = JSON.parse(out) as Record<string, { deriver?: string | null }>;
+    const parsed = JSON.parse(out) as Record<
+      string,
+      { deriver?: string | null }
+    >;
     const first = Object.values(parsed)[0];
     return first?.deriver ?? null;
   };
@@ -132,7 +138,10 @@ test('inspection does not realise package outputs', async () => {
       ['path-info', '--json', '--json-format', '1', path],
       { cwd: CWD, encoding: 'utf8', timeout: 60_000 },
     );
-    const parsed = JSON.parse(out) as Record<string, { deriver?: string | null }>;
+    const parsed = JSON.parse(out) as Record<
+      string,
+      { deriver?: string | null }
+    >;
     const first = Object.values(parsed)[0];
     return first?.deriver ?? null;
   };
@@ -165,7 +174,10 @@ test('inspection does not realise package outputs', async () => {
 });
 
 test('an unsupported capability is reported as absent, not assumed', async () => {
-  const report = await probeCapabilities({ cwd: CWD, nix: 'definitely-not-nix' });
+  const report = await probeCapabilities({
+    cwd: CWD,
+    nix: 'definitely-not-nix',
+  });
   assert.equal(report.capabilities.version, 'unknown');
   assert.equal(report.capabilities.jsonEval, false);
   assert.equal(report.capabilities.nixCommand, false);
@@ -178,10 +190,11 @@ test('an unsupported capability is reported as absent, not assumed', async () =>
 });
 
 test('a failed query is an error outcome, never a false success', async () => {
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['definitely', 'not', 'real'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'definitely',
+    'not',
+    'real',
+  ]);
   assert.equal(outcome.kind, 'error');
   if (outcome.kind !== 'error') return;
   assert.equal(outcome.completeness, 'error');
@@ -191,7 +204,10 @@ test('a failed query is an error outcome, never a false success', async () => {
 
 test('a query against a missing project reports an error, not an empty list', async () => {
   const outcome = await inspectPackages({
-    project: { path: '/nonexistent/path/xyz', attribute: 'nixosConfigurations.host' },
+    project: {
+      path: '/nonexistent/path/xyz',
+      attribute: 'nixosConfigurations.host',
+    },
     cwd: '/nonexistent/path/xyz',
     timeoutMs: 20_000,
   });

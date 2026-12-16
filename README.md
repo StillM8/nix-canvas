@@ -194,7 +194,6 @@ to be relied on to manage a real machine.
 | Edits configuration | ⚠️ **Partially.** A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The UI edits strings, integers, booleans and lists of integers. |
 | **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
 | **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
-| **Deploys / activates** | ❌ **Not implemented.** No `nixos-rebuild` anywhere in the code |
 | **Authentication** | ❌ **None.** Binds `127.0.0.1` only, with no auth at all |
 | **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |
 | **Secrets** | ⚠️ Secret REFERENCES are read and their values are never read. **No secret backend**: nothing is provisioned or rotated. |
@@ -207,8 +206,8 @@ to be relied on to manage a real machine.
 | **CI** | ✅ Two jobs, green on every push |
 | **Version control** | ✅ Git, on GitHub |
 | **Licence** | ✅ MIT |
-| **Lint / format** | ❌ None configured |
-| **Performance at scale** | ❌ Unmeasured. The report's §18.3 benchmark fixtures were never built |
+| **Lint / format** | ✅ Prettier, with the check in CI |
+| **Performance** | ✅ The report's §18.3 fixtures are built and measured by `npm run benchmark`. The numbers describe one machine, not a promise |
 
 ### The honest summary
 
@@ -306,6 +305,30 @@ Things the report does not say, learned by hitting them against the real evaluat
    keep the real path.
 
 ---
+
+## Performance
+
+The report's §18.3 says: *"Before publishing performance promises, benchmark
+representative fixtures."* All eight named fixtures are built and measured:
+
+```bash
+npm run benchmark
+```
+
+| Fixture | What it exercises |
+|---|---|
+| minimal host | the smallest realistic configuration |
+| desktop with Home Manager | the Home Manager module class, user scopes |
+| service-heavy host | many services, each with its own package |
+| multi-host project | a fleet: three machines with roles and tags |
+| large store with many roots | a big realised store |
+| deep module imports and custom option types | an eight-deep import chain, a custom option type |
+| expensive evaluation or IFD | a large structure built by evaluation alone |
+| offline with pre-populated caches | the same host with a warm store |
+
+The harness measures time to first useful view, complete inventory, and incremental
+evaluation. A fixture that could not be measured says so rather than being skipped
+quietly.
 
 ## Test suite
 

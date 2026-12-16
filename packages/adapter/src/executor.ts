@@ -222,9 +222,7 @@ export class PrivilegedExecutor {
    * ever concatenated into a command line, so there is no shell
    * injection path.
    */
-  async #runStep(
-    kind: string,
-  ): Promise<{ ok: boolean; detail?: string }> {
+  async #runStep(kind: string): Promise<{ ok: boolean; detail?: string }> {
     const nix = this.#options.nix ?? 'nix';
     const timeout = this.#options.timeoutMs ?? 180_000;
 

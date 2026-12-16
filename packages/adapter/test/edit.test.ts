@@ -50,7 +50,10 @@ function edit(path: string[], value: EditRequest['value'], source = SAMPLE) {
 }
 
 test('an edit changes only the value it targets', () => {
-  const outcome = edit(['networking', 'hostName'], { kind: 'string', value: 'new-name' });
+  const outcome = edit(['networking', 'hostName'], {
+    kind: 'string',
+    value: 'new-name',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
 
@@ -65,7 +68,10 @@ test('an edit changes only the value it targets', () => {
 
 test('an edit preserves the exact surrounding bytes (B-35)', () => {
   const before = SAMPLE;
-  const outcome = edit(['networking', 'hostName'], { kind: 'string', value: 'x' });
+  const outcome = edit(['networking', 'hostName'], {
+    kind: 'string',
+    value: 'x',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
 
@@ -77,7 +83,11 @@ test('an edit preserves the exact surrounding bytes (B-35)', () => {
   });
   assert.equal(reverted.kind, 'applied');
   if (reverted.kind !== 'applied') return;
-  assert.equal(reverted.content, before, 'a round trip must restore the file exactly');
+  assert.equal(
+    reverted.content,
+    before,
+    'a round trip must restore the file exactly',
+  );
 });
 
 test('a stale edit is refused', () => {
@@ -100,17 +110,20 @@ test('a source-owned assignment cannot be edited (B-45)', () => {
 });
 
 test('a path that does not exist is refused', () => {
-  const outcome = edit(['networking', 'doesNotExist'], { kind: 'bool', value: true });
+  const outcome = edit(['networking', 'doesNotExist'], {
+    kind: 'bool',
+    value: true,
+  });
   assert.equal(outcome.kind, 'rejected');
   if (outcome.kind !== 'rejected') return;
   assert.equal(outcome.category, 'not-found');
 });
 
 test('a dotted key is edited as ONE segment (B-36)', () => {
-  const outcome = edit(
-    ['services', 'nginx', 'demo.local', 'proxyPass'],
-    { kind: 'string', value: 'http://127.0.0.1:9090' },
-  );
+  const outcome = edit(['services', 'nginx', 'demo.local', 'proxyPass'], {
+    kind: 'string',
+    value: 'http://127.0.0.1:9090',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
   assert.ok(outcome.content.includes('proxyPass = "http://127.0.0.1:9090";'));
@@ -119,10 +132,10 @@ test('a dotted key is edited as ONE segment (B-36)', () => {
 });
 
 test('a value containing an interpolation is escaped (B-37)', () => {
-  const outcome = edit(
-    ['networking', 'hostName'],
-    { kind: 'string', value: '${pkgs.hello}' },
-  );
+  const outcome = edit(['networking', 'hostName'], {
+    kind: 'string',
+    value: '${pkgs.hello}',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
   // The dollar must be escaped, so Nix treats it as a literal.
@@ -135,7 +148,13 @@ test('a value containing an interpolation is escaped (B-37)', () => {
 test('a list value is rendered as a list', () => {
   const outcome = edit(
     ['services', 'openssh', 'ports'],
-    { kind: 'list', value: [{ kind: 'int', value: 22 }, { kind: 'int', value: 2222 }] },
+    {
+      kind: 'list',
+      value: [
+        { kind: 'int', value: 22 },
+        { kind: 'int', value: 2222 },
+      ],
+    },
     '{ services.openssh.ports = [ 22 ]; }',
   );
   assert.equal(outcome.kind, 'applied');
@@ -144,7 +163,10 @@ test('a list value is rendered as a list', () => {
 });
 
 test('an unchanged file produces no diff', () => {
-  const outcome = edit(['networking', 'hostName'], { kind: 'string', value: 'old-name' });
+  const outcome = edit(['networking', 'hostName'], {
+    kind: 'string',
+    value: 'old-name',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
   const diff = diffLines(SAMPLE, outcome.content).filter((l) => l[0] !== ' ');
@@ -152,17 +174,28 @@ test('an unchanged file produces no diff', () => {
 });
 
 test('a diff shows exactly what changed', () => {
-  const outcome = edit(['networking', 'hostName'], { kind: 'string', value: 'new-name' });
+  const outcome = edit(['networking', 'hostName'], {
+    kind: 'string',
+    value: 'new-name',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
-  const changes = diffLines(SAMPLE, outcome.content).filter((l) => l[0] !== ' ');
+  const changes = diffLines(SAMPLE, outcome.content).filter(
+    (l) => l[0] !== ' ',
+  );
   assert.equal(changes.length, 2);
   assert.ok(
-    changes.some((l) => l.includes('- ') && l.includes('networking.hostName = "old-name";')),
+    changes.some(
+      (l) =>
+        l.includes('- ') && l.includes('networking.hostName = "old-name";'),
+    ),
     `expected the old line to be removed, got: ${changes.join(' | ')}`,
   );
   assert.ok(
-    changes.some((l) => l.includes('+ ') && l.includes('networking.hostName = "new-name";')),
+    changes.some(
+      (l) =>
+        l.includes('+ ') && l.includes('networking.hostName = "new-name";'),
+    ),
     `expected the new line to be added, got: ${changes.join(' | ')}`,
   );
 });
@@ -202,10 +235,10 @@ test('the parser finds an assignment by its segments', () => {
 });
 
 test('an edit to a nested value inside a submodule works', () => {
-  const outcome = edit(
-    ['services', 'nginx', 'demo.local', 'proxyPass'],
-    { kind: 'string', value: 'http://localhost:1234' },
-  );
+  const outcome = edit(['services', 'nginx', 'demo.local', 'proxyPass'], {
+    kind: 'string',
+    value: 'http://localhost:1234',
+  });
   assert.equal(outcome.kind, 'applied');
   if (outcome.kind !== 'applied') return;
 

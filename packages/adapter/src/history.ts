@@ -63,15 +63,11 @@ export async function diffClosures(
   | { kind: 'unknown'; reason: string }
 > {
   const nix = opts.nix ?? resolveNix();
-  const result = await run(
-    nix,
-    ['store', 'diff-closures', before, after],
-    {
-      cwd: opts.cwd,
-      timeoutMs: opts.timeoutMs ?? 180_000,
-      maxBuffer: 32 * 1024 * 1024,
-    },
-  );
+  const result = await run(nix, ['store', 'diff-closures', before, after], {
+    cwd: opts.cwd,
+    timeoutMs: opts.timeoutMs ?? 180_000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
 
   // The command exits non-zero when the closures differ, which is the
   // interesting case, so a non-zero exit is not automatically a failure.
@@ -114,7 +110,11 @@ export async function diffClosures(
     }
   }
 
-  if (differences.length === 0 && unparsed === 0 && result.stdout.trim() === '') {
+  if (
+    differences.length === 0 &&
+    unparsed === 0 &&
+    result.stdout.trim() === ''
+  ) {
     return {
       kind: 'known',
       value: { differences: [], unparsed: 0, raw: '' },
@@ -154,11 +154,7 @@ export async function readGitHistory(
   const nix = opts.nix ?? resolveNix();
   const result = await run(
     'git',
-    [
-      'log',
-      `--max-count=${limit}`,
-      '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s',
-    ],
+    ['log', `--max-count=${limit}`, '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s'],
     { cwd: opts.repo, timeoutMs: opts.timeoutMs ?? 30_000 },
   );
 
@@ -223,11 +219,10 @@ export async function readWorkingTree(
   | { kind: 'unknown'; reason: string }
   | { kind: 'error'; message: string; detail?: string }
 > {
-  const status = await run(
-    'git',
-    ['status', '--porcelain'],
-    { cwd: opts.repo, timeoutMs: opts.timeoutMs ?? 30_000 },
-  );
+  const status = await run('git', ['status', '--porcelain'], {
+    cwd: opts.repo,
+    timeoutMs: opts.timeoutMs ?? 30_000,
+  });
   if (!status.ok) {
     const combined = `${status.stdout}\n${status.stderr}`;
     if (combined.includes('not a git repository')) {

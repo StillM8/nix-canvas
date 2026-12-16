@@ -23,10 +23,14 @@
     "container:down": "./scripts/nix-container.sh down",
     "container:status": "./scripts/nix-container.sh status",
     "server": "node packages/server/src/main.ts",
-    "screenshot": "./scripts/screenshot.sh"
+    "screenshot": "./scripts/screenshot.sh",
+    "format": "prettier --write 'packages/**/*.ts' 'packages/**/*.css' 'packages/**/*.html' 'scripts/*.mjs'",
+    "format:check": "prettier --check 'packages/**/*.ts' 'packages/**/*.css' 'packages/**/*.html' 'scripts/*.mjs'",
+    "benchmark": "PATH=\"$PWD/scripts/bin:$PATH\" node scripts/benchmark.ts"
   },
   "devDependencies": {
-    "typescript": "^5.7.0",
-    "@types/node": "^22.10.0"
+    "@types/node": "^22.10.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.7.0"
   }
 }

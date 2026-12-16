@@ -11,10 +11,7 @@ import { test } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  interpretDerivationJson,
-  readToplevelGraph,
-} from '../src/build.ts';
+import { interpretDerivationJson, readToplevelGraph } from '../src/build.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CWD = path.resolve(HERE, '../../../fixtures');

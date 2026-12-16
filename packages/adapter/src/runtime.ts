@@ -147,7 +147,7 @@ export async function observeUnits(
   const targetUnits =
     units && units.length > 0
       ? units
-      : (await listUnitNames(systemctl, timeoutMs)) ?? undefined;
+      : ((await listUnitNames(systemctl, timeoutMs)) ?? undefined);
 
   if (targetUnits !== undefined && targetUnits.length === 0) {
     return {
@@ -180,7 +180,7 @@ export async function observeUnits(
         kind: 'error',
         category: 'permission-denied',
         message:
-          'systemd refused the query. Reading other users\' units requires ' +
+          "systemd refused the query. Reading other users' units requires " +
           'privilege.',
         observedAt,
         freshness: 'unknown',

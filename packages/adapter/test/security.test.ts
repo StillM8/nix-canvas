@@ -71,8 +71,14 @@ test('the view states what it does not know', async () => {
   const outcome = await readSecurityView(OPTIONS);
   if (outcome.kind !== 'known') return;
   const text = outcome.value.limits.join(' ').toLowerCase();
-  assert.ok(text.includes('declared'), 'the limits must say these are declarations');
-  assert.ok(text.includes('never read'), 'the limits must say secret values are never read');
+  assert.ok(
+    text.includes('declared'),
+    'the limits must say these are declarations',
+  );
+  assert.ok(
+    text.includes('never read'),
+    'the limits must say secret values are never read',
+  );
   assert.ok(
     text.includes('administrative authority'),
     'the limits must say that module deployment is administrative authority',

@@ -42,7 +42,10 @@ async function get(pathname: string): Promise<{
   body: Record<string, unknown>;
 }> {
   const res = await fetch(`${base}${pathname}`);
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  return {
+    status: res.status,
+    body: (await res.json()) as Record<string, unknown>,
+  };
 }
 
 test('health reports the pinned Nix version', async () => {
@@ -81,7 +84,11 @@ test('the project endpoint reports the evaluated systems', async () => {
 
 test('the module graph is served with its outcome', async () => {
   const { body } = await get('/api/modules');
-  const graph = body.graph as Array<{ key: string; file: string; disabled: boolean }>;
+  const graph = body.graph as Array<{
+    key: string;
+    file: string;
+    disabled: boolean;
+  }>;
   assert.ok(graph.length > 100, `expected many modules, got ${graph.length}`);
   const outcome = body.outcome as { kind: string };
   assert.equal(outcome.kind, 'known');
@@ -129,7 +136,11 @@ test('a missing option returns a structured not-found outcome', async () => {
   const { body } = await get(
     `/api/options/${encodeURIComponent(JSON.stringify(['no', 'such', 'option']))}`,
   );
-  const outcome = body.outcome as { kind: string; category: string; message: string };
+  const outcome = body.outcome as {
+    kind: string;
+    category: string;
+    message: string;
+  };
   assert.equal(outcome.kind, 'error');
   assert.equal(outcome.category, 'not-found');
   assert.ok(outcome.message.length > 0);
@@ -213,20 +224,23 @@ test('a change can be planned and applied through the API', async () => {
     const original = await readFile(file, 'utf8');
 
     // 1. Plan.
-    const planRes = await fetch(`http://127.0.0.1:${editServer.port}/api/plan`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        edits: [
-          {
-            file: 'configuration.nix',
-            path: ['networking', 'hostName'],
-            value: { kind: 'string', value: 'planned-host' },
-            expectedHash: contentHash(original),
-          },
-        ],
-      }),
-    });
+    const planRes = await fetch(
+      `http://127.0.0.1:${editServer.port}/api/plan`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          edits: [
+            {
+              file: 'configuration.nix',
+              path: ['networking', 'hostName'],
+              value: { kind: 'string', value: 'planned-host' },
+              expectedHash: contentHash(original),
+            },
+          ],
+        }),
+      },
+    );
     assert.equal(planRes.status, 200);
     const plan = (await planRes.json()) as {
       digest: string;
@@ -241,13 +255,19 @@ test('a change can be planned and applied through the API', async () => {
     assert.equal(await readFile(file, 'utf8'), original);
 
     // 2. Apply, quoting the digest.
-    const applyRes = await fetch(`http://127.0.0.1:${editServer.port}/api/apply`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ digest: plan.digest }),
-    });
+    const applyRes = await fetch(
+      `http://127.0.0.1:${editServer.port}/api/apply`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ digest: plan.digest }),
+      },
+    );
     assert.equal(applyRes.status, 200);
-    const applied = (await applyRes.json()) as { kind: string; files: string[] };
+    const applied = (await applyRes.json()) as {
+      kind: string;
+      files: string[];
+    };
     assert.equal(applied.kind, 'applied');
     assert.deepEqual(applied.files, ['configuration.nix']);
 

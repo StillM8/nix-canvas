@@ -52,13 +52,20 @@ test('capability probe detects the pinned Nix', async () => {
     caps.pathInfoJsonFormats.includes(2),
     `path-info should support --json-format 2, got ${caps.pathInfoJsonFormats.join(',')}`,
   );
-  assert.ok(caps.canProhibitIfd, 'allow-import-from-derivation should be configurable');
+  assert.ok(
+    caps.canProhibitIfd,
+    'allow-import-from-derivation should be configurable',
+  );
   assert.ok(caps.whyDepends, 'nix why-depends should be available');
 });
 
 test('the project evaluates', async () => {
   const outcome = await inspectProject({ project, cwd: CWD });
-  assert.equal(outcome.kind, 'known', `expected a successful evaluation: ${JSON.stringify(outcome)}`);
+  assert.equal(
+    outcome.kind,
+    'known',
+    `expected a successful evaluation: ${JSON.stringify(outcome)}`,
+  );
   if (outcome.kind !== 'known') return;
   assert.ok(
     outcome.value.systems.includes('host'),
@@ -67,10 +74,10 @@ test('the project evaluates', async () => {
 });
 
 test('option values are read with their definitions', async () => {
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['networking', 'hostName'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'networking',
+    'hostName',
+  ]);
   assert.equal(outcome.kind, 'known', JSON.stringify(outcome));
   if (outcome.kind !== 'known') return;
 
@@ -93,10 +100,11 @@ test('an option with only a default reports that default', async () => {
   // services.printing.listenAddresses is never set in the fixture, so its
   // value comes entirely from the nixpkgs default. The inspector must show
   // the default and say the value is inherited, not authored.
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['services', 'printing', 'listenAddresses'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'services',
+    'printing',
+    'listenAddresses',
+  ]);
   assert.equal(outcome.kind, 'known', JSON.stringify(outcome));
   if (outcome.kind !== 'known') return;
   assert.equal(outcome.value.value.kind, 'list');
@@ -105,16 +113,21 @@ test('an option with only a default reports that default', async () => {
     'the nixpkgs default should appear as a definition',
   );
   assert.ok(
-    !outcome.value.definitions.some((d) => d.file.endsWith('configuration.nix')),
+    !outcome.value.definitions.some((d) =>
+      d.file.endsWith('configuration.nix'),
+    ),
     'the fixture does not set this option, so it must not appear as a definer',
   );
 });
 
 test('an option that does not exist produces a structured not-found error', async () => {
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['definitely', 'not', 'a', 'real', 'option'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'definitely',
+    'not',
+    'a',
+    'real',
+    'option',
+  ]);
   assert.equal(outcome.kind, 'error');
   if (outcome.kind !== 'error') return;
   assert.equal(outcome.category, 'not-found');
@@ -124,10 +137,12 @@ test('an option that does not exist produces a structured not-found error', asyn
 test('a dotted attribute name is one segment, not two', async () => {
   // services.nginx.virtualHosts."demo.local" — the key contains a dot. If
   // the adapter split on "." it would look for "demo" and "local" and fail.
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['services', 'nginx', 'virtualHosts', 'demo.local'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'services',
+    'nginx',
+    'virtualHosts',
+    'demo.local',
+  ]);
   assert.equal(outcome.kind, 'known', JSON.stringify(outcome));
   if (outcome.kind !== 'known') return;
   assert.equal(outcome.value.value.kind, 'set');
@@ -183,10 +198,11 @@ test('option definitions are attributed to the real source file', async () => {
   // The module GRAPH loses the source file for inline modules, but
   // definitionsWithLocations keeps it. This is how the inspector can say
   // "who set this?" truthfully.
-  const outcome = await inspectOption(
-    { project, cwd: CWD },
-    ['services', 'openssh', 'ports'],
-  );
+  const outcome = await inspectOption({ project, cwd: CWD }, [
+    'services',
+    'openssh',
+    'ports',
+  ]);
   assert.equal(outcome.kind, 'known', JSON.stringify(outcome));
   if (outcome.kind !== 'known') return;
 
@@ -204,7 +220,10 @@ test('package inventory reports the explicit system packages', async () => {
 
   const { packages, scopes } = outcome.value;
   assert.ok(scopes.includes('system-packages'));
-  assert.ok(packages.length >= 4, `expected several packages, got ${packages.length}`);
+  assert.ok(
+    packages.length >= 4,
+    `expected several packages, got ${packages.length}`,
+  );
 
   const names = packages.map((p) => p.name).join(' ');
   for (const expected of ['git', 'curl', 'jq', 'ripgrep']) {
@@ -263,11 +282,9 @@ test('why-depends explains a reference path', async () => {
   // path. (Note: `nix path-info` has no `--references` flag; that lives on
   // `nix-store --query`.)
   const storePath = await findNixStorePath(CWD);
-  const refs = await run(
-    'nix-store',
-    ['--query', '--references', storePath],
-    { cwd: CWD },
-  );
+  const refs = await run('nix-store', ['--query', '--references', storePath], {
+    cwd: CWD,
+  });
   const dependency = refs.stdout.trim().split('\n')[0];
   assert.ok(
     dependency?.startsWith('/nix/store/'),
@@ -275,7 +292,11 @@ test('why-depends explains a reference path', async () => {
   );
   assert.ok(dependency !== undefined, 'a reference path must exist');
 
-  const outcome = await inspectWhyDepends({ project, cwd: CWD }, storePath, dependency);
+  const outcome = await inspectWhyDepends(
+    { project, cwd: CWD },
+    storePath,
+    dependency,
+  );
   assert.equal(outcome.kind, 'known', JSON.stringify(outcome).slice(0, 300));
   if (outcome.kind !== 'known') return;
   assert.ok(outcome.value.length > 0, 'the explanation must not be empty');

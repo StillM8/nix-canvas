@@ -140,12 +140,16 @@ export function run(
         const timedOut =
           error != null &&
           'killed' in error &&
-          (error as NodeJS.ErrnoException & { killed?: boolean }).killed === true;
+          (error as NodeJS.ErrnoException & { killed?: boolean }).killed ===
+            true;
 
         // A missing working directory makes spawn fail with ENOENT before
         // the process ever runs, and the message says nothing useful. Turn
         // it into an explicit, actionable outcome.
-        if (error != null && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (
+          error != null &&
+          (error as NodeJS.ErrnoException).code === 'ENOENT'
+        ) {
           resolve({
             ok: false,
             stdout: '',
@@ -162,7 +166,8 @@ export function run(
           stdout: stdout ?? '',
           stderr: stderr ?? '',
           code:
-            error != null && typeof (error as { code?: unknown }).code === 'number'
+            error != null &&
+            typeof (error as { code?: unknown }).code === 'number'
               ? ((error as { code?: number }).code as number)
               : null,
           timedOut,
@@ -221,7 +226,8 @@ export async function runOrThrow(
 export function classifyNixError(stderr: string): ErrorCategory {
   const s = stderr.toLowerCase();
   if (s.includes('timed out') || s.includes('timeout')) return 'timeout';
-  if (s.includes('does not exist') || s.includes('not found')) return 'not-found';
+  if (s.includes('does not exist') || s.includes('not found'))
+    return 'not-found';
   if (s.includes('permission denied') || s.includes('access denied'))
     return 'permission-denied';
   if (
@@ -232,7 +238,11 @@ export function classifyNixError(stderr: string): ErrorCategory {
     return 'parse-failed';
   if (s.includes('experimental') && s.includes('disabled'))
     return 'unsupported';
-  if (s.includes('unable to download') || s.includes('network') || s.includes('connection'))
+  if (
+    s.includes('unable to download') ||
+    s.includes('network') ||
+    s.includes('connection')
+  )
     return 'network';
   if (s.includes('error:') || s.includes('assertion failed'))
     return 'evaluation-failed';

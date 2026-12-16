@@ -194,8 +194,7 @@ export const DEPLOYMENT_SEQUENCE: DeploymentStep[] = [
   },
   {
     kind: 'commit-or-recover',
-    description:
-      'Commit success or enter a defined recovery state.',
+    description: 'Commit success or enter a defined recovery state.',
     mutating: true,
     precondition: 'the verification completed',
   },
@@ -207,9 +206,7 @@ export const DEPLOYMENT_SEQUENCE: DeploymentStep[] = [
  * The plan is a DESCRIPTION. Building it performs no privileged action, so
  * it can be done by the unprivileged controller and reviewed by a human.
  */
-export function planDeployment(
-  opts: PlanDeploymentOptions,
-): DeploymentPlan {
+export function planDeployment(opts: PlanDeploymentOptions): DeploymentPlan {
   const refusals = [...(opts.knownFailures ?? [])];
 
   const effects = {
@@ -227,7 +224,9 @@ export function planDeployment(
   ];
 
   if (opts.revision.trim() === '') {
-    refusals.push('The plan has no revision, so it cannot be bound to a source state.');
+    refusals.push(
+      'The plan has no revision, so it cannot be bound to a source state.',
+    );
   }
   if (Object.keys(opts.sourceHashes).length === 0) {
     refusals.push(
@@ -365,5 +364,10 @@ export function revalidatePlan(
     };
   }
 
-  return { kind: 'known', value: { ok: true }, evidence: 'derived', completeness: 'complete' };
+  return {
+    kind: 'known',
+    value: { ok: true },
+    evidence: 'derived',
+    completeness: 'complete',
+  };
 }

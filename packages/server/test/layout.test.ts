@@ -153,11 +153,7 @@ test('moving a node does not change the evaluated derivation', async () => {
 
     const before = await run(
       'nix',
-      [
-        'eval',
-        '--raw',
-        'path:.#packages.x86_64-linux.default.drvPath',
-      ],
+      ['eval', '--raw', 'path:.#packages.x86_64-linux.default.drvPath'],
       { cwd: project, timeout: 180_000 },
     );
 
@@ -167,11 +163,7 @@ test('moving a node does not change the evaluated derivation', async () => {
 
     const after = await run(
       'nix',
-      [
-        'eval',
-        '--raw',
-        'path:.#packages.x86_64-linux.default.drvPath',
-      ],
+      ['eval', '--raw', 'path:.#packages.x86_64-linux.default.drvPath'],
       { cwd: project, timeout: 180_000 },
     );
 

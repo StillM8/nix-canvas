@@ -241,7 +241,8 @@ export async function applyPlan(opts: ApplyOptions): Promise<ApplyResult> {
     return {
       kind: 'rejected',
       category: 'invalid',
-      reason: 'The plan is not applicable; it contains an edit that was refused.',
+      reason:
+        'The plan is not applicable; it contains an edit that was refused.',
     };
   }
 

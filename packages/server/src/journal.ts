@@ -70,9 +70,10 @@ export class JobJournal {
     phase: JobPhase,
     extra?: { result?: unknown; error?: Job['error'] },
   ): void {
-    const finishedAt = phase === 'succeeded' || phase === 'failed' || phase === 'cancelled'
-      ? new Date().toISOString()
-      : null;
+    const finishedAt =
+      phase === 'succeeded' || phase === 'failed' || phase === 'cancelled'
+        ? new Date().toISOString()
+        : null;
 
     if (extra?.result !== undefined) {
       this.#db
@@ -90,7 +91,9 @@ export class JobJournal {
         .run(phase, JSON.stringify(extra.error), finishedAt, id);
     } else {
       this.#db
-        .prepare(`UPDATE jobs SET phase = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?`)
+        .prepare(
+          `UPDATE jobs SET phase = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?`,
+        )
         .run(phase, finishedAt, id);
     }
   }
@@ -98,8 +101,7 @@ export class JobJournal {
   /** Read one job. */
   get(id: string): Job | null {
     const row = this.#db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(id) as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     if (!row) return null;
     return rowToJob(row);
   }
@@ -123,7 +125,9 @@ export class JobJournal {
    */
   findUncertain(): Job[] {
     const rows = this.#db
-      .prepare(`SELECT * FROM jobs WHERE phase = 'running' ORDER BY started_at DESC`)
+      .prepare(
+        `SELECT * FROM jobs WHERE phase = 'running' ORDER BY started_at DESC`,
+      )
       .all() as Array<Record<string, unknown>>;
     return rows.map(rowToJob);
   }

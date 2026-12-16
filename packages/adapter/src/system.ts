@@ -137,7 +137,10 @@ export async function readNetworkView(
   if (outcome.kind !== 'known') return outcome;
 
   const raw = outcome.value as {
-    interfaces?: Record<string, { addresses?: string[]; mtu?: number; up?: boolean }>;
+    interfaces?: Record<
+      string,
+      { addresses?: string[]; mtu?: number; up?: boolean }
+    >;
     policies?: Array<{
       option: string;
       allowedTcpPorts: number[];
@@ -146,14 +149,14 @@ export async function readNetworkView(
     }>;
   };
 
-  const interfaces: NetworkInterface[] = Object.entries(raw.interfaces ?? {}).map(
-    ([name, i]) => ({
-      name,
-      addresses: i.addresses ?? [],
-      mtu: i.mtu,
-      up: i.up,
-    }),
-  );
+  const interfaces: NetworkInterface[] = Object.entries(
+    raw.interfaces ?? {},
+  ).map(([name, i]) => ({
+    name,
+    addresses: i.addresses ?? [],
+    mtu: i.mtu,
+    up: i.up,
+  }));
 
   const policies: NetworkPolicy[] = (raw.policies ?? []).map((p) => ({
     option: p.option,
@@ -182,7 +185,9 @@ export async function readNetworkView(
           ? [
               `${DEPRECATED_PORT_OPTIONS.length} service(s) were not read ` +
                 'because their port option has been renamed: ' +
-                DEPRECATED_PORT_OPTIONS.map((d) => `${d.service} (${d.was})`).join(', ') +
+                DEPRECATED_PORT_OPTIONS.map(
+                  (d) => `${d.service} (${d.was})`,
+                ).join(', ') +
                 '.',
             ]
           : []),
@@ -226,12 +231,48 @@ interface PortSpec {
 }
 
 const PORT_SERVICES: PortSpec[] = [
-  { service: 'openssh', group: 'services', key: 'openssh', field: 'ports', protocol: 'tcp' },
-  { service: 'nginx', group: 'services', key: 'nginx', field: 'listen', protocol: 'tcp' },
-  { service: 'prometheus', group: 'services', key: 'prometheus', field: 'port', protocol: 'tcp' },
-  { service: 'grafana', group: 'services', key: 'grafana', field: 'port', protocol: 'tcp' },
-  { service: 'minio', group: 'services', key: 'minio', field: 'port', protocol: 'tcp' },
-  { service: 'syncthing', group: 'services', key: 'syncthing', field: 'port', protocol: 'tcp' },
+  {
+    service: 'openssh',
+    group: 'services',
+    key: 'openssh',
+    field: 'ports',
+    protocol: 'tcp',
+  },
+  {
+    service: 'nginx',
+    group: 'services',
+    key: 'nginx',
+    field: 'listen',
+    protocol: 'tcp',
+  },
+  {
+    service: 'prometheus',
+    group: 'services',
+    key: 'prometheus',
+    field: 'port',
+    protocol: 'tcp',
+  },
+  {
+    service: 'grafana',
+    group: 'services',
+    key: 'grafana',
+    field: 'port',
+    protocol: 'tcp',
+  },
+  {
+    service: 'minio',
+    group: 'services',
+    key: 'minio',
+    field: 'port',
+    protocol: 'tcp',
+  },
+  {
+    service: 'syncthing',
+    group: 'services',
+    key: 'syncthing',
+    field: 'port',
+    protocol: 'tcp',
+  },
 ];
 
 /**
@@ -245,9 +286,21 @@ const PORT_SERVICES: PortSpec[] = [
  * The list is explicit and dated, so it can be revisited when nixpkgs
  * changes again.
  */
-const DEPRECATED_PORT_OPTIONS: Array<{ service: string; was: string; now: string }> = [
-  { service: 'redis', was: 'services.redis.port', now: 'services.redis.servers."".port' },
-  { service: 'postgresql', was: 'services.postgresql.port', now: 'services.postgresql.settings.port' },
+const DEPRECATED_PORT_OPTIONS: Array<{
+  service: string;
+  was: string;
+  now: string;
+}> = [
+  {
+    service: 'redis',
+    was: 'services.redis.port',
+    now: 'services.redis.servers."".port',
+  },
+  {
+    service: 'postgresql',
+    was: 'services.postgresql.port',
+    now: 'services.postgresql.settings.port',
+  },
 ];
 
 /**
@@ -257,35 +310,42 @@ const DEPRECATED_PORT_OPTIONS: Array<{ service: string; was: string; now: string
  * means one Nix process per service, which is slow enough to be
  * noticeable in the UI.
  */
-async function readListeners(
-  opts: SystemOptions,
-): Promise<NetworkListener[]> {
+async function readListeners(opts: SystemOptions): Promise<NetworkListener[]> {
   const specs = PORT_SERVICES.map(
     (s) =>
       `{ service = "${s.service}"; protocol = "${s.protocol}"; ` +
       `group = "${s.group}"; key = "${s.key}"; field = "${s.field}"; }`,
   ).join(' ');
 
-  const applyFn = [
-    'cfg: let',
-    '  read = spec:',
-    '    let',
-    '      hasGroup = builtins.hasAttr spec.group cfg.config;',
-    '      grp = if hasGroup then builtins.getAttr spec.group cfg.config else {};',
-    '      hasKey = builtins.hasAttr spec.key grp;',
-    '      sub = if hasKey then builtins.getAttr spec.key grp else null;',
-    '      hasField = sub != null && builtins.hasAttr spec.field sub;',
-    '      t = if hasField',
-    '             then builtins.tryEval (builtins.getAttr spec.field sub)',
-    '             else { success = false; value = null; };',
-    '    in if t.success',
-    '         then { service = spec.service; protocol = spec.protocol; value = t.value; }',
-    '         else null;',
-    'in builtins.map (s: (builtins.tryEval (read s)).value) [ ',
-  ].join(' ') + specs + " ]";
+  const applyFn =
+    [
+      'cfg: let',
+      '  read = spec:',
+      '    let',
+      '      hasGroup = builtins.hasAttr spec.group cfg.config;',
+      '      grp = if hasGroup then builtins.getAttr spec.group cfg.config else {};',
+      '      hasKey = builtins.hasAttr spec.key grp;',
+      '      sub = if hasKey then builtins.getAttr spec.key grp else null;',
+      '      hasField = sub != null && builtins.hasAttr spec.field sub;',
+      '      t = if hasField',
+      '             then builtins.tryEval (builtins.getAttr spec.field sub)',
+      '             else { success = false; value = null; };',
+      '    in if t.success',
+      '         then { service = spec.service; protocol = spec.protocol; value = t.value; }',
+      '         else null;',
+      'in builtins.map (s: (builtins.tryEval (read s)).value) [ ',
+    ].join(' ') +
+    specs +
+    ' ]';
 
   const outcome = await evalConfig(opts, applyFn);
-  if (outcome.kind !== 'known') { console.error('FAIL:', outcome.kind === 'error' ? outcome.message : outcome.reason); return []; }
+  if (outcome.kind !== 'known') {
+    console.error(
+      'FAIL:',
+      outcome.kind === 'error' ? outcome.message : outcome.reason,
+    );
+    return [];
+  }
 
   const raw = outcome.value as Array<{
     service: string;
@@ -398,10 +458,7 @@ export async function readStorageView(
         readOnly?: boolean;
       }
     >;
-    devices?: Record<
-      string,
-      { type?: string; size?: string; fsType?: string }
-    >;
+    devices?: Record<string, { type?: string; size?: string; fsType?: string }>;
     dataDirs?: string[];
   };
 

@@ -507,7 +507,8 @@ class Scanner {
     if (/[0-9]/.test(ch) || (ch === '-' && /[0-9]/.test(this.peek(1)))) {
       while (!this.eof && /[0-9.eE+-]/.test(this.peek())) this.pos += 1;
       const text = this.source.slice(start, this.pos);
-      const isFloat = text.includes('.') || text.includes('e') || text.includes('E');
+      const isFloat =
+        text.includes('.') || text.includes('e') || text.includes('E');
       return {
         kind: isFloat ? 'float' : 'int',
         span: this.spanFrom(start, this.pos),
@@ -582,11 +583,13 @@ class Scanner {
         if (!this.canStartValue()) {
           const skipped = this.skipToRecovery();
           this.diagnostics.push({
-            message: 'Could not parse a list element; the region is source-owned.',
+            message:
+              'Could not parse a list element; the region is source-owned.',
             span: this.spanFrom(itemStart, skipped),
           });
           if (skipped <= itemStart) break;
-        }""
+        }
+        ('');
       }
       const managed = items.every((i) => i.managed);
       return {
@@ -690,7 +693,9 @@ class Scanner {
         // A newline ends an opaque expression unless it continues.
         const next = this.peek(1);
         if (next === ' ' || next === '\t' || next === '\n') {
-          const after = this.source.slice(this.pos + 1).match(/^\s*([a-zA-Z_}])/);
+          const after = this.source
+            .slice(this.pos + 1)
+            .match(/^\s*([a-zA-Z_}])/);
           if (after) break;
         }
       }
@@ -722,13 +727,27 @@ export function unquoteNixString(raw: string): string {
     i += 1;
     const esc = body[i];
     switch (esc) {
-      case 'n': out += '\n'; break;
-      case 't': out += '\t'; break;
-      case 'r': out += '\r'; break;
-      case '"': out += '"'; break;
-      case '\\': out += '\\'; break;
-      case '$': out += '$'; break;
-      case ' ': out += ' '; break;
+      case 'n':
+        out += '\n';
+        break;
+      case 't':
+        out += '\t';
+        break;
+      case 'r':
+        out += '\r';
+        break;
+      case '"':
+        out += '"';
+        break;
+      case '\\':
+        out += '\\';
+        break;
+      case '$':
+        out += '$';
+        break;
+      case ' ':
+        out += ' ';
+        break;
       case '\n': {
         // A line continuation swallows the newline and the indentation.
         out += ' ';
@@ -754,14 +773,27 @@ export function quoteNixString(value: string): string {
   let out = '"';
   for (const ch of value) {
     switch (ch) {
-      case '"': out += '\\"'; break;
-      case '\\': out += '\\\\'; break;
-      case '\n': out += '\\n'; break;
-      case '\t': out += '\\t'; break;
-      case '\r': out += '\\r'; break;
+      case '"':
+        out += '\\"';
+        break;
+      case '\\':
+        out += '\\\\';
+        break;
+      case '\n':
+        out += '\\n';
+        break;
+      case '\t':
+        out += '\\t';
+        break;
+      case '\r':
+        out += '\\r';
+        break;
       // A literal `${` must not become an interpolation.
-      case '$': out += '\\$'; break;
-      default: out += ch;
+      case '$':
+        out += '\\$';
+        break;
+      default:
+        out += ch;
     }
   }
   return `${out}"`;
@@ -780,10 +812,14 @@ export async function checkNixSyntax(
   options: { cwd: string; nix?: string; timeoutMs?: number },
 ): Promise<{ valid: boolean; error?: string }> {
   const nix = options.nix ?? 'nix';
-  const result = await run(nix, ['--extra-experimental-features', 'nix-command', 'eval', '--expr', source], {
-    cwd: options.cwd,
-    timeoutMs: options.timeoutMs ?? 30_000,
-  });
+  const result = await run(
+    nix,
+    ['--extra-experimental-features', 'nix-command', 'eval', '--expr', source],
+    {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs ?? 30_000,
+    },
+  );
   if (result.ok) return { valid: true };
   return {
     valid: false,

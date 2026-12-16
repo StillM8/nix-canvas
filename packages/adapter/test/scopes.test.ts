@@ -35,7 +35,10 @@ test('the explicit system packages scope is read', async () => {
 
   const names = system.packages.map((p) => p.name);
   for (const expected of ['git', 'curl', 'jq', 'ripgrep']) {
-    assert.ok(names.includes(expected), `expected ${expected} in ${names.slice(0, 8).join(', ')}`);
+    assert.ok(
+      names.includes(expected),
+      `expected ${expected} in ${names.slice(0, 8).join(', ')}`,
+    );
   }
 });
 
@@ -71,7 +74,9 @@ test('a service package records the service that chose it', async () => {
   const scopes = await readConfigScopes(OPTIONS);
   const services = scopes.find((s) => s.scope === 'service-package');
   assert.ok(services);
-  const withReason = services.packages.filter((p) => p.reason?.startsWith('service '));
+  const withReason = services.packages.filter((p) =>
+    p.reason?.startsWith('service '),
+  );
   assert.ok(
     withReason.length > 0,
     'a service package must say which service selected it',

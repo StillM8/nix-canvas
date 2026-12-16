@@ -7,7 +7,11 @@
  * "Unknown must never become an implicit success" (executive decision).
  */
 
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type {
@@ -94,7 +98,9 @@ interface Cached {
  * administrative tool, and letting the browser choose what to inspect
  * would be an arbitrary-file-read primitive.
  */
-export async function startServer(opts: ServerOptions): Promise<NixCanvasServer> {
+export async function startServer(
+  opts: ServerOptions,
+): Promise<NixCanvasServer> {
   const root = resolve(opts.root);
 
   // The project root must be reachable from where Nix runs. When the
@@ -161,10 +167,7 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
    */
   const inFlight = new Map<string, Promise<unknown>>();
 
-  async function cached<T>(
-    key: string,
-    compute: () => Promise<T>,
-  ): Promise<T> {
+  async function cached<T>(key: string, compute: () => Promise<T>): Promise<T> {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
       return hit.value as T;
@@ -208,7 +211,10 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     });
   });
 
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
 
@@ -234,7 +240,9 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
     // --- project ---------------------------------------------------------
     if (path === '/api/project') {
-      const outcome = await cached('project', () => inspectProject(inspectOpts));
+      const outcome = await cached('project', () =>
+        inspectProject(inspectOpts),
+      );
 
       // The file the editor may change, when there is one. This is
       // discovered, not assumed: the project must actually contain a
@@ -244,8 +252,7 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       sendJson(res, 200, {
         path: root,
         attribute,
-        systems:
-          outcome.kind === 'known' ? outcome.value.systems : [],
+        systems: outcome.kind === 'known' ? outcome.value.systems : [],
         editableFile,
         outcome,
       });
@@ -254,7 +261,9 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
     // --- modules ---------------------------------------------------------
     if (path === '/api/modules') {
-      const outcome = await cached('modules', () => inspectModuleGraph(inspectOpts));
+      const outcome = await cached('modules', () =>
+        inspectModuleGraph(inspectOpts),
+      );
       sendJson(res, 200, {
         graph: outcome.kind === 'known' ? outcome.value : [],
         outcome,
@@ -268,7 +277,9 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     // could not be read carries the reason, so it is never mistaken for
     // a scope with no packages.
     if (path === '/api/packages') {
-      const outcome = await cached('packages', () => inspectPackages(inspectOpts));
+      const outcome = await cached('packages', () =>
+        inspectPackages(inspectOpts),
+      );
       const scopeResults = await cached('scopes', () =>
         readConfigScopes({
           cwd: root,
@@ -326,7 +337,9 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
     // --- generations -----------------------------------------------------
     if (path === '/api/generations') {
-      const outcome = await cached('generations', () => inspectGenerations(inspectOpts));
+      const outcome = await cached('generations', () =>
+        inspectGenerations(inspectOpts),
+      );
       sendJson(res, 200, {
         generations: outcome.kind === 'known' ? outcome.value : [],
         outcome,
@@ -342,7 +355,10 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       let segments: AttrPath;
       try {
         const parsed: unknown = JSON.parse(raw);
-        if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string')) {
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every((s) => typeof s === 'string')
+        ) {
           throw new Error('expected a JSON array of strings');
         }
         segments = parsed as AttrPath;
@@ -427,7 +443,9 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     // digest. That is the mechanism behind the report's "reviewable
     // change set" requirement (§7.3) and its plan-digest binding (§9.2).
     if (path === '/api/plan') {
-      const body = (await readJsonBody(req)) as { edits?: PlannedEdit[] } | null;
+      const body = (await readJsonBody(req)) as {
+        edits?: PlannedEdit[];
+      } | null;
       if (!body || !Array.isArray(body.edits)) {
         sendJson(res, 400, {
           kind: 'error',
@@ -447,9 +465,10 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     }
 
     if (path === '/api/apply') {
-      const body = (await readJsonBody(req)) as
-        | { digest?: string; planId?: string }
-        | null;
+      const body = (await readJsonBody(req)) as {
+        digest?: string;
+        planId?: string;
+      } | null;
       const digest = body?.digest;
       if (!digest) {
         sendJson(res, 400, {
@@ -482,7 +501,8 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         plans.delete(digest);
         sendJson(res, 409, {
           kind: 'error',
-          category: result.category === 'stale' ? 'evaluation-failed' : 'internal',
+          category:
+            result.category === 'stale' ? 'evaluation-failed' : 'internal',
           message: result.reason,
           detail: result.detail,
           evidence: 'derived',
@@ -577,17 +597,15 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     // controller that draws the canvas can build a plan for a human to
     // review.
     if (path === '/api/deploy/plan') {
-      const body = (await readJsonBody(req)) as
-        | {
-            revision?: string;
-            sourceHashes?: Record<string, string>;
-            host?: string;
-            configuration?: string;
-            system?: string;
-            changedOptions?: string[];
-            knownFailures?: string[];
-          }
-        | null;
+      const body = (await readJsonBody(req)) as {
+        revision?: string;
+        sourceHashes?: Record<string, string>;
+        host?: string;
+        configuration?: string;
+        system?: string;
+        changedOptions?: string[];
+        knownFailures?: string[];
+      } | null;
 
       if (!body?.revision || !body.host) {
         sendJson(res, 400, {
@@ -635,10 +653,16 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     }
 
     if (path === '/api/layout/position' && req.method === 'POST') {
-      const body = (await readJsonBody(req)) as
-        | { nodeId?: string; x?: number; y?: number }
-        | null;
-      if (!body?.nodeId || typeof body.x !== 'number' || typeof body.y !== 'number') {
+      const body = (await readJsonBody(req)) as {
+        nodeId?: string;
+        x?: number;
+        y?: number;
+      } | null;
+      if (
+        !body?.nodeId ||
+        typeof body.x !== 'number' ||
+        typeof body.y !== 'number'
+      ) {
         sendJson(res, 400, {
           kind: 'error',
           category: 'parse-failed',
@@ -648,12 +672,7 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         });
         return;
       }
-      const layout = setNodePosition(
-        { root },
-        body.nodeId,
-        body.x,
-        body.y,
-      );
+      const layout = setNodePosition({ root }, body.nodeId, body.x, body.y);
       sendJson(res, 200, { layout });
       return;
     }
@@ -690,10 +709,11 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       );
       sendJson(res, 200, {
         outcome,
-        nodes:
-          outcome.kind === 'known' ? outcome.value.graph.nodes : [],
+        nodes: outcome.kind === 'known' ? outcome.value.graph.nodes : [],
         formatVersion:
-          outcome.kind === 'known' ? outcome.value.graph.formatVersion : undefined,
+          outcome.kind === 'known'
+            ? outcome.value.graph.formatVersion
+            : undefined,
       });
       return;
     }
@@ -705,14 +725,16 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
     if (path === '/api/runtime') {
       const units = url.searchParams.get('units');
       const unitList = units
-        ? units.split(',').map((u) => u.trim()).filter((u) => u !== '')
+        ? units
+            .split(',')
+            .map((u) => u.trim())
+            .filter((u) => u !== '')
         : undefined;
 
       const outcome = await observeUnits(unitList, { timeoutMs: 15_000 });
-      const activation = await observeServiceActivation(
-        unitList ?? [],
-        { timeoutMs: 15_000 },
-      );
+      const activation = await observeServiceActivation(unitList ?? [], {
+        timeoutMs: 15_000,
+      });
 
       sendJson(res, 200, {
         observation: outcome,

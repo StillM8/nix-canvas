@@ -56,7 +56,10 @@ function inspectionEnv(extra?: string[]): Record<string, string> {
   const existing = process.env.NIX_CONFIG ?? '';
   const lines = existing
     .split('\n')
-    .filter((l) => l.trim() !== '' && !l.trim().startsWith('allow-import-from-derivation'));
+    .filter(
+      (l) =>
+        l.trim() !== '' && !l.trim().startsWith('allow-import-from-derivation'),
+    );
   lines.push('allow-import-from-derivation = false');
   if (extra) lines.push(...extra);
   return { NIX_CONFIG: lines.join('\n') };
@@ -95,7 +98,14 @@ async function evalJson(
   const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
-    ['eval', '--json', '--show-trace', installable(opts.project), '--apply', applyFn],
+    [
+      'eval',
+      '--json',
+      '--show-trace',
+      installable(opts.project),
+      '--apply',
+      applyFn,
+    ],
     {
       cwd: opts.cwd,
       timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
@@ -150,7 +160,9 @@ async function evalJson(
   }
 }
 
-function classifyEvalError(stderr: string): 'evaluation-failed' | 'not-found' | 'unsupported' | 'internal' {
+function classifyEvalError(
+  stderr: string,
+): 'evaluation-failed' | 'not-found' | 'unsupported' | 'internal' {
   const s = stderr.toLowerCase();
   // Nix reports a missing flake attribute as "does not provide attribute",
   // and a missing option as "does not exist" / "has no attribute".
@@ -161,7 +173,8 @@ function classifyEvalError(stderr: string): 'evaluation-failed' | 'not-found' | 
     s.includes('attribute missing')
   )
     return 'not-found';
-  if (s.includes('experimental') && s.includes('disabled')) return 'unsupported';
+  if (s.includes('experimental') && s.includes('disabled'))
+    return 'unsupported';
   if (s.includes('error:') || s.includes('assertion failed'))
     return 'evaluation-failed';
   return 'internal';
@@ -241,8 +254,7 @@ export async function inspectOption(
   // so it cannot mean "missing". An attribute set carrying `__missing` is
   // used instead, because `builtins.hasAttr` on null throws, while on an
   // attrset it is simply false.
-  const walk =
-    `  walk = root: segs: builtins.foldl' (acc: s: if builtins.isAttrs acc && builtins.hasAttr s acc then builtins.getAttr s acc else { __missing = true; }) root segs;`;
+  const walk = `  walk = root: segs: builtins.foldl' (acc: s: if builtins.isAttrs acc && builtins.hasAttr s acc then builtins.getAttr s acc else { __missing = true; }) root segs;`;
 
   const applyFn = [
     `cfg: let`,
@@ -340,7 +352,10 @@ export async function inspectOption(
   const value: OptionValue =
     raw.valueSupported !== true
       ? raw.hasValue === true
-        ? { kind: 'opaque', reason: 'This value cannot be represented as JSON.' }
+        ? {
+            kind: 'opaque',
+            reason: 'This value cannot be represented as JSON.',
+          }
         : { kind: 'unset' }
       : raw.valueJson !== undefined
         ? toOptionValue(raw.valueJson)
@@ -487,7 +502,9 @@ export async function inspectPackages(
   );
   if (systemPackages.kind === 'known') {
     scopes.push('system-packages');
-    const list = Array.isArray(systemPackages.value) ? systemPackages.value : [];
+    const list = Array.isArray(systemPackages.value)
+      ? systemPackages.value
+      : [];
     for (const entry of list) {
       packages.push(describePackage(entry, 'system-packages'));
     }
@@ -534,7 +551,8 @@ function describePackage(value: unknown, scope: PackageScope): PackageRef {
           : '(unnamed)';
     const outPath = typeof v.outPath === 'string' ? v.outPath : undefined;
     const drvPath = typeof v.drvPath === 'string' ? v.drvPath : undefined;
-    const version = typeof v.version === 'string' && v.version !== '' ? v.version : undefined;
+    const version =
+      typeof v.version === 'string' && v.version !== '' ? v.version : undefined;
     return {
       name,
       version,
@@ -594,7 +612,8 @@ export async function inspectClosure(
     // `--json-format 2` nests under { version, storeDir, info } and uses
     // BASE NAMES as keys, not full paths. We must rejoin them or every path
     // in the UI will be wrong.
-    const storeDir = typeof parsed.storeDir === 'string' ? parsed.storeDir : '/nix/store';
+    const storeDir =
+      typeof parsed.storeDir === 'string' ? parsed.storeDir : '/nix/store';
     const info = (parsed.info ?? parsed) as Record<string, unknown>;
     const objects: StoreObject[] = Object.entries(info).map(([key, value]) => {
       const meta = (value ?? {}) as Record<string, unknown>;
@@ -602,8 +621,7 @@ export async function inspectClosure(
       return {
         path,
         exists: true,
-        sizeBytes:
-          typeof meta.size === 'number' ? meta.size : undefined,
+        sizeBytes: typeof meta.size === 'number' ? meta.size : undefined,
         narSizeBytes:
           typeof meta.narSize === 'number' ? meta.narSize : undefined,
       };
@@ -638,11 +656,15 @@ export async function inspectWhyDepends(
   dependency: string,
 ): Promise<Outcome<string[]>> {
   const nix = opts.nix ?? resolveNix();
-  const result = await run(nix, ['why-depends', '--precise', root, dependency], {
-    cwd: opts.cwd,
-    timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
-    env: inspectionEnv(opts.evalFlags),
-  });
+  const result = await run(
+    nix,
+    ['why-depends', '--precise', root, dependency],
+    {
+      cwd: opts.cwd,
+      timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
+      env: inspectionEnv(opts.evalFlags),
+    },
+  );
 
   if (!result.ok) {
     return {
@@ -732,15 +754,11 @@ export async function inspectProject(
   opts: InspectOptions,
 ): Promise<Outcome<{ systems: string[] }>> {
   const nix = opts.nix ?? resolveNix();
-  const result = await run(
-    nix,
-    ['flake', 'show', '--json', '--all-systems'],
-    {
-      cwd: opts.cwd,
-      timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
-      env: inspectionEnv(opts.evalFlags),
-    },
-  );
+  const result = await run(nix, ['flake', 'show', '--json', '--all-systems'], {
+    cwd: opts.cwd,
+    timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT,
+    env: inspectionEnv(opts.evalFlags),
+  });
 
   if (!result.ok) {
     return {
@@ -755,7 +773,10 @@ export async function inspectProject(
 
   try {
     const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
-    const nixosConfigurations = (parsed.nixosConfigurations ?? {}) as Record<string, unknown>;
+    const nixosConfigurations = (parsed.nixosConfigurations ?? {}) as Record<
+      string,
+      unknown
+    >;
     const systems = Object.keys(nixosConfigurations);
     return {
       kind: 'known',

@@ -110,7 +110,10 @@ export function findAssignment(
 }
 
 /** Compare two attribute paths segment by segment. */
-export function pathsEqual(a: readonly string[], b: readonly string[]): boolean {
+export function pathsEqual(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
   if (a.length !== b.length) return false;
   return a.every((segment, i) => segment === b[i]);
 }
@@ -262,7 +265,9 @@ export function diffLines(before: string, after: string): string[] {
   // correct diff matters more than a fast one.
   const n = a.length;
   const m = b.length;
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const lcs: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0),
+  );
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
       lcs[i]![j] =

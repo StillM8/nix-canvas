@@ -21,7 +21,11 @@ import path from 'node:path';
 import { contentHash } from '@nixcanvas/adapter';
 import { applyPlan, planChanges, planDigest } from '../src/planner.ts';
 
-async function makeProject(): Promise<{ dir: string; file: string; content: string }> {
+async function makeProject(): Promise<{
+  dir: string;
+  file: string;
+  content: string;
+}> {
   const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-plan-'));
   const content = `# A project
 {
@@ -98,7 +102,11 @@ test('applying writes exactly the planned content', async () => {
       ],
     });
 
-    const result = await applyPlan({ root: dir, plan, expectedDigest: plan.digest });
+    const result = await applyPlan({
+      root: dir,
+      plan,
+      expectedDigest: plan.digest,
+    });
     assert.equal(result.kind, 'applied');
 
     const written = await readFile(file, 'utf8');
@@ -130,7 +138,11 @@ test('a stale plan is refused and NOTHING is written', async () => {
     // Someone else edits the file after the plan was made.
     await writeFile(file, content.replace('UTC', 'Europe/London'), 'utf8');
 
-    const result = await applyPlan({ root: dir, plan, expectedDigest: plan.digest });
+    const result = await applyPlan({
+      root: dir,
+      plan,
+      expectedDigest: plan.digest,
+    });
     assert.equal(result.kind, 'rejected');
     if (result.kind !== 'rejected') return;
     assert.equal(result.category, 'stale');
@@ -138,7 +150,10 @@ test('a stale plan is refused and NOTHING is written', async () => {
     // The file must still hold the OTHER editor's change, unmodified.
     const after = await readFile(file, 'utf8');
     assert.ok(after.includes('Europe/London'));
-    assert.ok(after.includes('"old-name"'), 'our change must not have been written');
+    assert.ok(
+      after.includes('"old-name"'),
+      'our change must not have been written',
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

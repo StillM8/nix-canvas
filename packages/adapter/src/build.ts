@@ -171,7 +171,10 @@ export function interpretDerivationJson(parsed: unknown): BuildGraph {
   // Legacy shape: a flat map of derivation path to derivation.
   if (parsed && typeof parsed === 'object') {
     const entries = Object.entries(parsed as Record<string, unknown>);
-    if (entries.length > 0 && entries.every(([, v]) => v && typeof v === 'object')) {
+    if (
+      entries.length > 0 &&
+      entries.every(([, v]) => v && typeof v === 'object')
+    ) {
       warnings.push(
         'The derivation JSON used the legacy flat shape, with no version ' +
           'field. The format may change in a later Nix.',
@@ -269,7 +272,8 @@ function describeDerivation(
       if (name === 'drvs' || name === 'srcs') continue;
       const entry = value as { drvs?: unknown; path?: unknown };
       if (Array.isArray(entry.drvs)) {
-        for (const p of entry.drvs) if (typeof p === 'string') inputDrvs.push(p);
+        for (const p of entry.drvs)
+          if (typeof p === 'string') inputDrvs.push(p);
       } else if (typeof entry.path === 'string') {
         plainInputs.push(joinStorePath(entry.path));
       }
@@ -315,9 +319,12 @@ function describeDerivation(
  * The toplevel is what a rebuild would actually build, so its graph is
  * the one that matters for a change plan.
  */
-export async function readToplevelGraph(
-  opts: { cwd: string; attribute?: string; timeoutMs?: number; nix?: string },
-): Promise<Outcome<{ drvPath: string; graph: BuildGraph }>> {
+export async function readToplevelGraph(opts: {
+  cwd: string;
+  attribute?: string;
+  timeoutMs?: number;
+  nix?: string;
+}): Promise<Outcome<{ drvPath: string; graph: BuildGraph }>> {
   const nix = opts.nix ?? resolveNix();
   const attribute = opts.attribute ?? 'nixosConfigurations.host';
 

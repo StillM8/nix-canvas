@@ -178,10 +178,7 @@ test('a lease held by another controller refuses the deployment', () => {
   });
   assert.equal(check.kind, 'error');
   if (check.kind !== 'error') return;
-  assert.ok(
-    check.message.includes('lease'),
-    'the refusal must name the lease',
-  );
+  assert.ok(check.message.includes('lease'), 'the refusal must name the lease');
 });
 
 test('only one controller holds the deployment lease', () => {
@@ -232,7 +229,10 @@ test('the executor reports a missing deployment adapter rather than pretending',
   const dir = await mkdtemp(path.join(tmpdir(), 'nixcanvas-exec2-'));
   try {
     const plan = goodPlan();
-    const executor = new PrivilegedExecutor({ root: dir, allowActivation: true });
+    const executor = new PrivilegedExecutor({
+      root: dir,
+      allowActivation: true,
+    });
     const result = await executor.execute(plan, {
       revision: 'abc123',
       sourceHashes: { 'configuration.nix': 'h1' },

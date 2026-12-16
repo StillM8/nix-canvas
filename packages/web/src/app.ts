@@ -79,12 +79,15 @@ interface State {
   /** What the server reports about the project. */
   projectInfo: { editableFile?: string | null } | null;
   /** The store view's data. */
-  storeInfo:
-    | {
-        generation?: { kind: string; value?: string; reason?: string; message?: string };
-        objects: Array<{ path: string; exists: boolean }>;
-      }
-    | null;
+  storeInfo: {
+    generation?: {
+      kind: string;
+      value?: string;
+      reason?: string;
+      message?: string;
+    };
+    objects: Array<{ path: string; exists: boolean }>;
+  } | null;
   /** The profile generations. */
   generations: Array<{
     id: number;
@@ -160,8 +163,18 @@ interface State {
   } | null;
   networkInfo: {
     limits: string[];
-    interfaces: Array<{ name: string; addresses: string[]; mtu?: number; up?: boolean }>;
-    listeners: Array<{ service: string; protocol: string; port?: number; address?: string }>;
+    interfaces: Array<{
+      name: string;
+      addresses: string[];
+      mtu?: number;
+      up?: boolean;
+    }>;
+    listeners: Array<{
+      service: string;
+      protocol: string;
+      port?: number;
+      address?: string;
+    }>;
     policies: Array<{
       option: string;
       allowedTcpPorts: number[];
@@ -178,7 +191,12 @@ interface State {
       enable?: boolean;
       readOnly?: boolean;
     }>;
-    devices: Array<{ path: string; type?: string; size?: string; fsType?: string }>;
+    devices: Array<{
+      path: string;
+      type?: string;
+      size?: string;
+      fsType?: string;
+    }>;
     dataDirs: string[];
   } | null;
   buildInfo: {
@@ -303,7 +321,10 @@ function truncate(text: string, max = 90): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-function setStatus(stateName: 'ok' | 'warn' | 'error' | 'unknown', text: string): void {
+function setStatus(
+  stateName: 'ok' | 'warn' | 'error' | 'unknown',
+  text: string,
+): void {
   statusDot.dataset.state = stateName;
   statusText.textContent = text;
 }
@@ -311,7 +332,11 @@ function setStatus(stateName: 'ok' | 'warn' | 'error' | 'unknown', text: string)
 function matchesFilter(...fields: unknown[]): boolean {
   const needle = state.filter.trim().toLowerCase();
   if (needle === '') return true;
-  return fields.some((f) => String(f ?? '').toLowerCase().includes(needle));
+  return fields.some((f) =>
+    String(f ?? '')
+      .toLowerCase()
+      .includes(needle),
+  );
 }
 
 // ---------------------------------------------------------------- machine
@@ -327,7 +352,9 @@ interface MachineNode {
 function buildMachineTree(): MachineNode {
   const pkgCount = state.packages.length;
   const modCount = state.modules.length;
-  const owned = state.modules.filter((m) => m.file.includes('-source/') && !m.file.includes('nixpkgs'));
+  const owned = state.modules.filter(
+    (m) => m.file.includes('-source/') && !m.file.includes('nixpkgs'),
+  );
 
   return {
     id: 'host',
@@ -371,10 +398,30 @@ function buildMachineTree(): MachineNode {
         sub: 'evaluated on demand',
         kind: 'group',
         children: [
-          { id: 'opt:networking.hostName', label: 'networking.hostName', sub: 'string', kind: 'item' },
-          { id: 'opt:environment.systemPackages', label: 'environment.systemPackages', sub: 'list of package', kind: 'item' },
-          { id: 'opt:services.openssh.ports', label: 'services.openssh.ports', sub: 'list of int', kind: 'item' },
-          { id: 'opt:services.nginx.virtualHosts', label: 'services.nginx.virtualHosts', sub: 'submodule', kind: 'item' },
+          {
+            id: 'opt:networking.hostName',
+            label: 'networking.hostName',
+            sub: 'string',
+            kind: 'item',
+          },
+          {
+            id: 'opt:environment.systemPackages',
+            label: 'environment.systemPackages',
+            sub: 'list of package',
+            kind: 'item',
+          },
+          {
+            id: 'opt:services.openssh.ports',
+            label: 'services.openssh.ports',
+            sub: 'list of int',
+            kind: 'item',
+          },
+          {
+            id: 'opt:services.nginx.virtualHosts',
+            label: 'services.nginx.virtualHosts',
+            sub: 'submodule',
+            kind: 'item',
+          },
         ],
       },
     ],
@@ -409,7 +456,10 @@ function layoutTree(root: MachineNode): {
   };
   walkDepth(root, 0);
 
-  const columns: MachineNode[][] = Array.from({ length: maxDepth + 1 }, () => []);
+  const columns: MachineNode[][] = Array.from(
+    { length: maxDepth + 1 },
+    () => [],
+  );
   const collect = (node: MachineNode, depth: number): void => {
     columns[depth]?.push(node);
     node.children?.forEach((c) => collect(c, depth + 1));
@@ -502,17 +552,25 @@ function renderCanvas(tree: MachineNode): string {
     })
     .join('');
 
-  return `<div class="canvas-wrap"><svg class="canvas" width="${width}" height="${height}" ` +
+  return (
+    `<div class="canvas-wrap"><svg class="canvas" width="${width}" height="${height}" ` +
     `viewBox="0 0 ${width} ${height}" role="img" aria-label="System composition graph">` +
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" ` +
     `markerHeight="6" orient="auto-start-reverse">` +
     `<path d="M 0 0 L 10 5 L 0 10 z" fill="#484f58"/></marker></defs>` +
-    edgeSvg + nodeSvg + `</svg></div>`;
+    edgeSvg +
+    nodeSvg +
+    `</svg></div>`
+  );
 }
 
 // ------------------------------------------------------------------ tables
 
-function table(columns: string[], rows: Array<Array<string>>, onRow?: (i: number) => string): string {
+function table(
+  columns: string[],
+  rows: Array<Array<string>>,
+  onRow?: (i: number) => string,
+): string {
   const head = columns.map((c) => `<th>${esc(c)}</th>`).join('');
   const body = rows
     .map((cells, i) => {
@@ -559,7 +617,9 @@ function relationshipsFor(id: string): Array<{ type: string; text: string }> {
         rels.push({ type: 'in-scope', text: `${p.name} (${p.scope})` });
       }
     } else if (group === 'modules') {
-      for (const m of state.modules.filter((m) => !m.file.includes('nixpkgs')).slice(0, 12)) {
+      for (const m of state.modules
+        .filter((m) => !m.file.includes('nixpkgs'))
+        .slice(0, 12)) {
         rels.push({ type: 'module', text: m.file });
       }
     }
@@ -569,7 +629,10 @@ function relationshipsFor(id: string): Array<{ type: string; text: string }> {
     const name = id.slice('pkg:'.length);
     const pkg = state.packages.find((p) => p.name === name);
     rels.push({ type: 'scope', text: pkg?.scope ?? 'unknown' });
-    rels.push({ type: 'realised', text: pkg?.realised ? 'store path present' : 'not realised' });
+    rels.push({
+      type: 'realised',
+      text: pkg?.realised ? 'store path present' : 'not realised',
+    });
     if (pkg?.version) rels.push({ type: 'version', text: pkg.version });
   }
   if (id.startsWith('mod:')) {
@@ -577,8 +640,14 @@ function relationshipsFor(id: string): Array<{ type: string; text: string }> {
     const node = state.modules.find((m) => m.key === key);
     if (node) {
       rels.push({ type: 'file', text: node.file });
-      rels.push({ type: 'status', text: node.disabled ? 'disabled' : 'included' });
-      rels.push({ type: 'imports', text: `${node.imports.length} direct imports` });
+      rels.push({
+        type: 'status',
+        text: node.disabled ? 'disabled' : 'included',
+      });
+      rels.push({
+        type: 'imports',
+        text: `${node.imports.length} direct imports`,
+      });
     }
   }
   if (id.startsWith('opt:')) {
@@ -590,9 +659,13 @@ function relationshipsFor(id: string): Array<{ type: string; text: string }> {
 async function inspectSelected(id: string): Promise<void> {
   const rels = relationshipsFor(id);
 
-  let html = '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">';
+  let html =
+    '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">';
   html += rels
-    .map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`)
+    .map(
+      (r) =>
+        `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`,
+    )
     .join('');
   html += '</ul></div>';
 
@@ -625,7 +698,12 @@ async function inspectSelected(id: string): Promise<void> {
           (defs || '<p class="dim">No definitions reported.</p>') +
           '</div>' +
           '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">' +
-          rels.map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`).join('') +
+          rels
+            .map(
+              (r) =>
+                `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`,
+            )
+            .join('') +
           '</ul></div>' +
           '<div class="insp-section"><h3>Description</h3>' +
           `<p class="dim">${esc(option.description || '(none)')}</p></div>`;
@@ -645,7 +723,12 @@ async function inspectSelected(id: string): Promise<void> {
           `<div class="notice" data-kind="${esc(outcome.kind)}">` +
           `<strong>${esc(outcome.kind)}</strong> — ${esc(explanation)}</div></div>` +
           '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">' +
-          rels.map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`).join('') +
+          rels
+            .map(
+              (r) =>
+                `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`,
+            )
+            .join('') +
           '</ul></div>';
         showInspector(id, html);
       }
@@ -708,7 +791,8 @@ function render(): void {
           // role.
           const byRole = new Map<string, FleetMachine[]>();
           for (const machine of fleet.machines) {
-            const roles = machine.roles.length > 0 ? machine.roles : ['(no role)'];
+            const roles =
+              machine.roles.length > 0 ? machine.roles : ['(no role)'];
             for (const role of roles) {
               const list = byRole.get(role) ?? [];
               list.push(machine);
@@ -756,8 +840,15 @@ function render(): void {
       const filtered = state.packages.filter((p) =>
         matchesFilter(p.name, p.version, p.scope),
       );
-      if (state.packageOutcome && (state.packageOutcome as { kind: string }).kind !== 'known') {
-        const o = state.packageOutcome as { kind: string; message?: string; reason?: string };
+      if (
+        state.packageOutcome &&
+        (state.packageOutcome as { kind: string }).kind !== 'known'
+      ) {
+        const o = state.packageOutcome as {
+          kind: string;
+          message?: string;
+          reason?: string;
+        };
         html +=
           `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
           `${esc(o.message ?? o.reason ?? 'package inventory unavailable')}</div>`;
@@ -807,8 +898,15 @@ function render(): void {
       const filtered = state.modules.filter((m) =>
         matchesFilter(m.key, m.file, m.disabled),
       );
-      if (state.moduleOutcome && (state.moduleOutcome as { kind: string }).kind !== 'known') {
-        const o = state.moduleOutcome as { kind: string; message?: string; reason?: string };
+      if (
+        state.moduleOutcome &&
+        (state.moduleOutcome as { kind: string }).kind !== 'known'
+      ) {
+        const o = state.moduleOutcome as {
+          kind: string;
+          message?: string;
+          reason?: string;
+        };
         html +=
           `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
           `${esc(o.message ?? o.reason ?? 'module graph unavailable')}</div>`;
@@ -830,12 +928,14 @@ function render(): void {
         html += renderCanvas(tree);
       }
       if (state.showTable) {
-        const rows = filtered.slice(0, 2000).map((m) => [
-          `<span class="cell-name" data-id="mod:${esc(m.key)}">${esc(m.file.split('/').pop() ?? m.file)}</span>`,
-          `<span class="mono dim">${esc(truncate(m.file, 80))}</span>`,
-          `<span class="badge" data-tone="${m.disabled ? 'warn' : 'ok'}">${m.disabled ? 'disabled' : 'included'}</span>`,
-          `<span class="mono">${m.imports.length}</span>`,
-        ]);
+        const rows = filtered
+          .slice(0, 2000)
+          .map((m) => [
+            `<span class="cell-name" data-id="mod:${esc(m.key)}">${esc(m.file.split('/').pop() ?? m.file)}</span>`,
+            `<span class="mono dim">${esc(truncate(m.file, 80))}</span>`,
+            `<span class="badge" data-tone="${m.disabled ? 'warn' : 'ok'}">${m.disabled ? 'disabled' : 'included'}</span>`,
+            `<span class="mono">${m.imports.length}</span>`,
+          ]);
         html += table(['Module', 'Path', 'Status', 'Imports'], rows);
       }
       countEl.textContent = `${filtered.length} of ${state.modules.length} modules`;
@@ -854,8 +954,16 @@ function render(): void {
         ['services.openssh.openFirewall', 'boolean', 'bool'],
         ['services.nginx.enable', 'boolean', 'bool'],
         ['services.printing.enable', 'boolean', 'bool'],
-        ['networking.firewall.allowedTCPPorts', 'list of integer', 'list-of-int'],
-        ['networking.firewall.allowedUDPPorts', 'list of integer', 'list-of-int'],
+        [
+          'networking.firewall.allowedTCPPorts',
+          'list of integer',
+          'list-of-int',
+        ],
+        [
+          'networking.firewall.allowedUDPPorts',
+          'list of integer',
+          'list-of-int',
+        ],
       ];
       const filtered = options.filter(([p]) => matchesFilter(p));
       if (state.showTable) {
@@ -921,12 +1029,14 @@ function render(): void {
 
       const filteredObjects = objects.filter((o) => matchesFilter(o.path));
       if (state.showTable) {
-        const rows = filteredObjects.slice(0, 2000).map((o) => [
-          `<span class="mono">${esc(o.path)}</span>`,
-          `<span class="badge" data-tone="${o.exists ? 'ok' : 'muted'}">${
-            o.exists ? 'present' : 'absent'
-          }</span>`,
-        ]);
+        const rows = filteredObjects
+          .slice(0, 2000)
+          .map((o) => [
+            `<span class="mono">${esc(o.path)}</span>`,
+            `<span class="badge" data-tone="${o.exists ? 'ok' : 'muted'}">${
+              o.exists ? 'present' : 'absent'
+            }</span>`,
+          ]);
         html += table(['Store path', 'State'], rows);
       }
       countEl.textContent = `${filteredObjects.length} of ${objects.length} store objects`;
@@ -940,10 +1050,7 @@ function render(): void {
       } else {
         const limits = net.limits ?? [];
         html += limits
-          .map(
-            (l) =>
-              `<div class="notice" data-kind="unknown">${esc(l)}</div>`,
-          )
+          .map((l) => `<div class="notice" data-kind="unknown">${esc(l)}</div>`)
           .join('');
 
         if (state.showGraph) {
@@ -1114,7 +1221,10 @@ function render(): void {
               i.hasPassword ? 'password set' : 'no password'
             }</span>`,
           ]);
-          html += table(['User', 'Groups', 'Privilege', 'Authentication'], rows);
+          html += table(
+            ['User', 'Groups', 'Privilege', 'Authentication'],
+            rows,
+          );
 
           const grantRows = sec.grants.map((g) => [
             `<span class="mono">${esc(g.option)}</span>`,
@@ -1186,14 +1296,16 @@ function render(): void {
           const filtered = nodes.filter((n) =>
             matchesFilter(n.name ?? '', n.drvPath, n.version ?? ''),
           );
-          const rows = filtered.slice(0, 2000).map((n) => [
-            `<span class="cell-name" data-id="drv:${esc(n.drvPath)}">${esc(
-              n.name ?? n.drvPath.split('/').pop() ?? '?',
-            )}</span>`,
-            `<span class="mono dim">${esc(n.version ?? '—')}</span>`,
-            `<span class="mono dim">${esc(n.outputs.join(', ') || '—')}</span>`,
-            `<span class="mono">${n.inputDrvs.length}</span>`,
-          ]);
+          const rows = filtered
+            .slice(0, 2000)
+            .map((n) => [
+              `<span class="cell-name" data-id="drv:${esc(n.drvPath)}">${esc(
+                n.name ?? n.drvPath.split('/').pop() ?? '?',
+              )}</span>`,
+              `<span class="mono dim">${esc(n.version ?? '—')}</span>`,
+              `<span class="mono dim">${esc(n.outputs.join(', ') || '—')}</span>`,
+              `<span class="mono">${n.inputDrvs.length}</span>`,
+            ]);
           html += table(['Derivation', 'Version', 'Outputs', 'Inputs'], rows);
         }
         countEl.textContent = `${nodes.length} derivations`;
@@ -1248,7 +1360,11 @@ function render(): void {
             `<span class="cell-name" data-id="unit:${esc(s.unit)}">${esc(s.unit)}</span>`,
             `<span class="badge" data-tone="${s.running ? 'ok' : 'muted'}">${esc(s.activation)}</span>`,
             `<span class="badge" data-tone="muted">${
-              s.enabled === undefined ? 'unknown' : s.enabled ? 'enabled' : 'disabled'
+              s.enabled === undefined
+                ? 'unknown'
+                : s.enabled
+                  ? 'enabled'
+                  : 'disabled'
             }</span>`,
             // Health is explicitly unknown, never "passing".
             `<span class="badge" data-tone="warn">health not checked</span>`,
@@ -1268,10 +1384,9 @@ function render(): void {
         // The source history. When the project is not a git repository,
         // that is an explicit unknown, not an empty history.
         if (hist.history.kind !== 'known') {
-          html +=
-            `<div class="notice" data-kind="unknown"><strong>${esc(
-              hist.history.kind,
-            )}</strong> — ${esc(hist.history.reason ?? 'the history is unavailable')}</div>`;
+          html += `<div class="notice" data-kind="unknown"><strong>${esc(
+            hist.history.kind,
+          )}</strong> — ${esc(hist.history.reason ?? 'the history is unavailable')}</div>`;
         }
 
         // The working tree: whether the source NixCanvas would edit is
@@ -1330,7 +1445,8 @@ function render(): void {
           }
         }
 
-        const commits = hist.history.kind === 'known' ? hist.history.value?.length ?? 0 : 0;
+        const commits =
+          hist.history.kind === 'known' ? (hist.history.value?.length ?? 0) : 0;
         countEl.textContent = `${commits} commits, ${hist.jobs.length} jobs`;
       }
       break;
@@ -1338,7 +1454,10 @@ function render(): void {
 
     case 'generations': {
       const gens = state.generations ?? [];
-      if (state.generationsOutcome && state.generationsOutcome.kind !== 'known') {
+      if (
+        state.generationsOutcome &&
+        state.generationsOutcome.kind !== 'known'
+      ) {
         const o = state.generationsOutcome;
         html +=
           `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
@@ -1474,7 +1593,10 @@ function showValueEditor(
          </select>`
       : kind === 'list-of-int' || kind === 'list-of-string'
         ? `<input id="edit-value" type="text" value="${esc(
-            listToText(current as never, kind === 'list-of-int' ? 'int' : 'string'),
+            listToText(
+              current as never,
+              kind === 'list-of-int' ? 'int' : 'string',
+            ),
           )}" />`
         : `<input id="edit-value" type="text" value="${esc(currentText)}" />`;
 
@@ -1519,9 +1641,7 @@ function showValueEditor(
 
   preview.addEventListener('click', () => {
     const input = document.getElementById('edit-value') as
-      | HTMLInputElement
-      | HTMLSelectElement
-      | null;
+      HTMLInputElement | HTMLSelectElement | null;
     if (!input) return;
     const value = parseEditInput(input.value, kind);
     if (value === null) {
@@ -1537,7 +1657,9 @@ function showValueEditor(
 }
 
 /** Render a value as the text the editor edits. */
-function renderEditValue(value: { kind: string } & Record<string, unknown>): string {
+function renderEditValue(
+  value: { kind: string } & Record<string, unknown>,
+): string {
   switch (value.kind) {
     case 'scalar':
       return String(value.value ?? '');
@@ -1566,10 +1688,7 @@ function listToText(
 }
 
 /** Parse the editor's text into a value, or null when it is invalid. */
-function parseEditInput(
-  text: string,
-  kind: EditKind,
-): EditValue | null {
+function parseEditInput(text: string, kind: EditKind): EditValue | null {
   if (kind === 'bool') {
     const t = text.trim().toLowerCase();
     if (t !== 'true' && t !== 'false') return null;
@@ -1659,8 +1778,11 @@ function showReview(plan: ChangePlan): void {
 /** Render a diff. */
 function renderDiff(diff: string[]): string {
   const rows = diff.map((line) => {
-    const kind =
-      line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
+    const kind = line.startsWith('+')
+      ? 'add'
+      : line.startsWith('-')
+        ? 'del'
+        : 'ctx';
     return `<div class="${kind}">${esc(line)}</div>`;
   });
   return `<div class="diff">${rows.join('')}</div>`;
@@ -1688,15 +1810,12 @@ async function requestEdit(
 ): Promise<void> {
   try {
     const { hash } = await api.fileHash(file);
-    const plan = await api.plan([
-      { file, path, value, expectedHash: hash },
-    ]);
+    const plan = await api.plan([{ file, path, value, expectedHash: hash }]);
     showReview(plan);
   } catch (err) {
-    reviewBody.innerHTML =
-      `<div class="notice" data-kind="error"><strong>error</strong> — ${esc(
-        err instanceof Error ? err.message : String(err),
-      )}</div>`;
+    reviewBody.innerHTML = `<div class="notice" data-kind="error"><strong>error</strong> — ${esc(
+      err instanceof Error ? err.message : String(err),
+    )}</div>`;
     reviewTitle.textContent = 'Change review';
     reviewApply.disabled = true;
     review.hidden = false;
@@ -1721,10 +1840,9 @@ async function applyPendingPlan(): Promise<void> {
     hideReview();
     void boot();
   } catch (err) {
-    reviewBody.innerHTML =
-      `<div class="notice" data-kind="error"><strong>refused</strong> — ${esc(
-        err instanceof Error ? err.message : String(err),
-      )}</div>`;
+    reviewBody.innerHTML = `<div class="notice" data-kind="error"><strong>refused</strong> — ${esc(
+      err instanceof Error ? err.message : String(err),
+    )}</div>`;
   }
 }
 

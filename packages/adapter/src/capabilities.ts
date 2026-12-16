@@ -7,10 +7,7 @@
  * probe the actual binary rather than trusting configuration.
  */
 
-import type {
-  CapabilityReport,
-  NixCapabilities,
-} from '@nixcanvas/protocol';
+import type { CapabilityReport, NixCapabilities } from '@nixcanvas/protocol';
 import { resolveNix, run } from './exec.ts';
 
 export interface ProbeOptions {
@@ -62,11 +59,10 @@ export async function probeCapabilities(
   const flakes = features.has('flakes');
 
   // --- nix eval --json ----------------------------------------------------
-  const evalResult = await run(
-    nix,
-    ['eval', '--json', '--expr', 'null'],
-    { cwd, timeoutMs },
-  );
+  const evalResult = await run(nix, ['eval', '--json', '--expr', 'null'], {
+    cwd,
+    timeoutMs,
+  });
   const jsonEval = evalResult.ok;
   if (!jsonEval && !nixCommand) {
     warnings.push(
@@ -80,22 +76,21 @@ export async function probeCapabilities(
   const pathInfoJsonFormats = await probePathInfoFormats(nix, cwd, timeoutMs);
 
   // --- allow-import-from-derivation --------------------------------------
-  const canProhibitIfd = config?.includes('allow-import-from-derivation') ?? false;
+  const canProhibitIfd =
+    config?.includes('allow-import-from-derivation') ?? false;
 
   // --- nix-store --query --roots -----------------------------------------
-  const rootsResult = await run(
-    nix,
-    ['store', '--query', '--roots'],
-    { cwd, timeoutMs },
-  );
+  const rootsResult = await run(nix, ['store', '--query', '--roots'], {
+    cwd,
+    timeoutMs,
+  });
   const storeRoots = rootsResult.ok;
 
   // --- nix why-depends ----------------------------------------------------
-  const whyResult = await run(
-    nix,
-    ['why-depends', '--help'],
-    { cwd, timeoutMs },
-  );
+  const whyResult = await run(nix, ['why-depends', '--help'], {
+    cwd,
+    timeoutMs,
+  });
   const whyDepends = whyResult.ok;
 
   const capabilities: NixCapabilities = {

@@ -112,9 +112,7 @@ export async function readConfigScopes(
  * development environment, which is reported as such rather than as an
  * empty scope.
  */
-async function readDevEnvironments(
-  opts: ScopeOptions,
-): Promise<ScopeResult> {
+async function readDevEnvironments(opts: ScopeOptions): Promise<ScopeResult> {
   const nix = opts.nix ?? resolveNix();
   const shown = await run(nix, ['flake', 'show', '--json', '--all-systems'], {
     cwd: opts.cwd,
@@ -229,7 +227,14 @@ async function evalFlakeAttribute(
   const nix = opts.nix ?? resolveNix();
   const result = await run(
     nix,
-    ['eval', '--json', '--show-trace', `path:.#${attribute}`, '--apply', applyFn],
+    [
+      'eval',
+      '--json',
+      '--show-trace',
+      `path:.#${attribute}`,
+      '--apply',
+      applyFn,
+    ],
     {
       cwd: opts.cwd,
       timeoutMs: opts.timeoutMs ?? 180_000,
@@ -440,8 +445,7 @@ async function evalPackages(
   opts: ScopeOptions,
   expr: string,
 ): Promise<Outcome<unknown>> {
-  const applyFn =
-    `cfg: map (p: { name = p.pname or p.name or "?"; version = p.version or ""; }) ${expr}`;
+  const applyFn = `cfg: map (p: { name = p.pname or p.name or "?"; version = p.version or ""; }) ${expr}`;
   return evalApply(opts, applyFn);
 }
 
@@ -499,9 +503,7 @@ async function evalUsers(opts: ScopeOptions): Promise<ScopeResult[]> {
       scope: 'user-packages',
       packages,
       emptyReason:
-        packages.length === 0
-          ? 'No user declares a package list.'
-          : undefined,
+        packages.length === 0 ? 'No user declares a package list.' : undefined,
       warning: `Packages are grouped by the user that declares them (${names.join(', ')}).`,
     },
   ];

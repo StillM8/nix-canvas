@@ -31,7 +31,10 @@ test('parses a simple attribute set', () => {
   // The map is keyed by the TOP-LEVEL attribute, and the entry keeps the
   // full path of the assignment it describes.
   assert.ok(parsed.topLevel['networking']);
-  assert.deepEqual(parsed.topLevel['networking']?.path, ['networking', 'hostName']);
+  assert.deepEqual(parsed.topLevel['networking']?.path, [
+    'networking',
+    'hostName',
+  ]);
   assert.equal(parsed.topLevel['networking']?.value.kind, 'string');
   assert.equal(parsed.topLevel['networking']?.value.scalar, 'host');
 
@@ -60,7 +63,9 @@ test('a dotted key is ONE segment, not two (B-36)', () => {
 
   // The path must be segments, and the quoted one must stay a single
   // segment containing a dot.
-  const dotted = Object.values(attrs).find((a) => a.path.includes('listen.port'));
+  const dotted = Object.values(attrs).find((a) =>
+    a.path.includes('listen.port'),
+  );
   assert.ok(dotted, 'the dotted assignment must be found');
   assert.deepEqual(dotted.path, ['services', 'demo', 'listen.port']);
 });
@@ -89,9 +94,14 @@ test('comments and formatting survive outside a managed span (B-35)', () => {
 
   // The span of an assignment covers only that assignment, so the
   // surrounding comments are untouched.
-  const host = parsed.all.find((a) => a.path.join('.') === 'networking.hostName');
+  const host = parsed.all.find(
+    (a) => a.path.join('.') === 'networking.hostName',
+  );
   assert.ok(host);
-  assert.ok(!host.span.text.includes('#'), 'the span must not swallow comments');
+  assert.ok(
+    !host.span.text.includes('#'),
+    'the span must not swallow comments',
+  );
   assert.ok(host.span.text.includes('"host"'));
 });
 
@@ -149,7 +159,11 @@ test('string encoding round-trips exactly (B-37, B-39)', () => {
   for (const value of cases) {
     const encoded = quoteNixString(value);
     const decoded = unquoteNixString(encoded);
-    assert.equal(decoded, value, `round trip failed for ${JSON.stringify(value)}`);
+    assert.equal(
+      decoded,
+      value,
+      `round trip failed for ${JSON.stringify(value)}`,
+    );
   }
 });
 
@@ -159,10 +173,7 @@ test('an encoded string cannot smuggle an interpolation (B-37)', () => {
   // NOT a bare `${`. Verified against the evaluator: `"a\${b}c"`
   // evaluates to the literal `a${b}c`, while `"a${b}c"` tries to
   // interpolate `b`.
-  assert.ok(
-    encoded.includes('\\$'),
-    `the dollar must be escaped: ${encoded}`,
-  );
+  assert.ok(encoded.includes('\\$'), `the dollar must be escaped: ${encoded}`);
   assert.ok(
     !/[^\\]\$\{/.test(encoded),
     `the encoded form must not contain a live interpolation: ${encoded}`,
@@ -196,9 +207,18 @@ test('booleans and null are parsed', () => {
     nothing = null;
   }`;
   const parsed = parseNixFile(source);
-  assert.equal(parsed.all.find((a) => a.path.join('.') === 'enabled')?.value.scalar, true);
-  assert.equal(parsed.all.find((a) => a.path.join('.') === 'disabled')?.value.scalar, false);
-  assert.equal(parsed.all.find((a) => a.path.join('.') === 'nothing')?.value.scalar, null);
+  assert.equal(
+    parsed.all.find((a) => a.path.join('.') === 'enabled')?.value.scalar,
+    true,
+  );
+  assert.equal(
+    parsed.all.find((a) => a.path.join('.') === 'disabled')?.value.scalar,
+    false,
+  );
+  assert.equal(
+    parsed.all.find((a) => a.path.join('.') === 'nothing')?.value.scalar,
+    null,
+  );
 });
 
 test('a list of literals is managed', () => {
@@ -227,7 +247,9 @@ test('a module header is skipped, not treated as an assignment', () => {
 }
 `;
   const parsed = parseNixFile(source);
-  const host = parsed.all.find((a) => a.path.join('.') === 'networking.hostName');
+  const host = parsed.all.find(
+    (a) => a.path.join('.') === 'networking.hostName',
+  );
   assert.ok(host, 'the assignment must be found');
   assert.equal(host.value.scalar, 'host');
 });
@@ -238,7 +260,9 @@ test('spans cover exactly the assignment text', () => {
   time.timeZone = "UTC";
 }`;
   const parsed = parseNixFile(source);
-  const host = parsed.all.find((a) => a.path.join('.') === 'networking.hostName');
+  const host = parsed.all.find(
+    (a) => a.path.join('.') === 'networking.hostName',
+  );
   assert.ok(host);
   assert.equal(source.slice(host.span.start, host.span.end), host.span.text);
   assert.equal(host.span.text, 'networking.hostName = "host";');

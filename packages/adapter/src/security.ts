@@ -141,13 +141,16 @@ export async function readSecurityView(
   if (outcome.kind !== 'known') return outcome;
 
   const raw = outcome.value as {
-    identities?: Record<string, {
-      groups?: string[];
-      isNormalUser?: boolean;
-      hasPassword?: boolean;
-      shell?: string | null;
-      isAdmin?: boolean;
-    }>;
+    identities?: Record<
+      string,
+      {
+        groups?: string[];
+        isNormalUser?: boolean;
+        hasPassword?: boolean;
+        shell?: string | null;
+        isAdmin?: boolean;
+      }
+    >;
     grants?: Array<{ option: string; value: string; allows: string }>;
     secrets?: Array<{
       path: string;
@@ -157,16 +160,16 @@ export async function readSecurityView(
     }>;
   };
 
-  const identities: SecurityIdentity[] = Object.entries(raw.identities ?? {}).map(
-    ([name, u]) => ({
-      name,
-      groups: u.groups ?? [],
-      isNormalUser: Boolean(u.isNormalUser),
-      hasPassword: Boolean(u.hasPassword),
-      shell: u.shell ?? undefined,
-      isAdmin: Boolean(u.isAdmin),
-    }),
-  );
+  const identities: SecurityIdentity[] = Object.entries(
+    raw.identities ?? {},
+  ).map(([name, u]) => ({
+    name,
+    groups: u.groups ?? [],
+    isNormalUser: Boolean(u.isNormalUser),
+    hasPassword: Boolean(u.hasPassword),
+    shell: u.shell ?? undefined,
+    isAdmin: Boolean(u.isAdmin),
+  }));
 
   const grants: SecurityGrant[] = (raw.grants ?? []).map((g) => ({
     option: g.option,
