@@ -70,10 +70,31 @@ export async function serveStatic(
   return true;
 }
 
-/** The default location of the web assets, relative to this package. */
+/**
+ * The default location of the web assets.
+ *
+ * The assets live in the SOURCE tree when the server runs from source, and
+ * in the BUILD tree when it runs from `dist/`. Both are checked, so the
+ * built server serves the same page as the source one.
+ */
 export function defaultWebRoot(): string {
   // `import.meta.url` must be decoded: the project path contains a space,
   // and `new URL(...).pathname` leaves it percent-encoded.
   const here = dirname(fileURLToPath(import.meta.url));
-  return resolve(here, '../../web/src');
+
+  const candidates = [
+    // From source: packages/server/src -> packages/web/src
+    resolve(here, '../../web/src'),
+    // From a build: dist/server/src -> the web assets, which are copied
+    // into the build tree.
+    resolve(here, '../../../web/src'),
+    resolve(here, '../../web'),
+  ];
+
+  for (const candidate of candidates) {
+    if (existsSync(resolve(candidate, 'index.html'))) return candidate;
+  }
+  // Fall back to the source location, so the error message names a real
+  // path rather than a guess.
+  return candidates[0] as string;
 }

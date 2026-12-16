@@ -15,9 +15,10 @@ concurrency:
 # every such action executes `node` from a path the image does not have.
 #
 # So the Nix job checks out with plain git and installs Node THROUGH Nix.
-# The typecheck job runs on a normal Ubuntu runner, where the standard
-# actions work fine.
+# The other jobs run on a normal Ubuntu runner, where the standard actions
+# work fine.
 jobs:
+  # The fast checks: types and formatting. No Nix needed.
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
@@ -37,6 +38,46 @@ jobs:
       - name: Check the formatting
         run: npm run format:check
 
+  # The BUILD. The project runs from source with no build step, because
+  # Node executes TypeScript natively — but a build is still worth
+  # proving, for two reasons:
+  #
+  #   - `tsc --noEmit` never resolves the EMITTED import specifiers, so
+  #     a broken import rewrite passes the typecheck and fails at runtime.
+  #   - The build produces the distributable: plain JavaScript with type
+  #     declarations.
+  #
+  # The verification then starts the BUILT server and checks that it
+  # actually serves the page, evaluates Nix, and still refuses a request
+  # with no token.
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Compile
+        run: npm run build
+
+      - name: Verify the build actually works
+        run: npm run verify:build
+
+      - name: Upload the build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: nixcanvas-dist
+          path: dist/
+          if-no-files-found: error
+
+  # The test suite, against a REAL Nix. This is the job that matters: the
+  # adapter's whole job is to talk to the evaluator, so the tests must too.
   test:
     name: Test (Nix 2.35.6)
     runs-on: ubuntu-latest
@@ -87,3 +128,84 @@ jobs:
 
       - name: Run the test suite
         run: npm test
+
+      - name: Upload the job journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-journal
+          path: nixcanvas/fixtures/.nixcanvas/
+          if-no-files-found: ignore
+
+  # The performance fixtures, measured on a real machine. The report says
+  # "Before publishing performance promises, benchmark representative
+  # fixtures" (§18.3), so the measurement runs in CI rather than being
+  # remembered.
+  benchmark:
+    name: Benchmark (§18.3)
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/nixos/nix:2.35.6
+    env:
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        allow-import-from-derivation = false
+        sandbox = true
+      NC_NIX_MODE: local
+    steps:
+      - name: Check out the repository
+        run: |
+          set -eu
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.ref_name }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Provide Node through Nix
+        run: |
+          set -eu
+          nix profile install nixpkgs#nodejs_24
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+
+      - name: Install the dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Measure the fixtures
+        run: node scripts/benchmark.ts
+
+  # A release only happens from a green main branch, and only publishes
+  # when the version in package.json changes.
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: [typecheck, build, test]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Publish when the version changes
+        run: |
+          set -eu
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$(git describe --tags --abbrev=0 2>/dev/null || echo 0.0.0)" ]; then
+            echo "Version $VERSION differs from the last tag. Creating a release."
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag "v$VERSION"
+            git push origin "v$VERSION"
+            gh release create "v$VERSION" --generate-notes
+          else
+            echo "The version has not changed. Nothing to release."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

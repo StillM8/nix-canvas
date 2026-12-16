@@ -26,7 +26,10 @@
     "screenshot": "./scripts/screenshot.sh",
     "format": "prettier --write 'packages/**/*.ts' 'packages/**/*.css' 'packages/**/*.html' 'scripts/*.mjs'",
     "format:check": "prettier --check 'packages/**/*.ts' 'packages/**/*.css' 'packages/**/*.html' 'scripts/*.mjs'",
-    "benchmark": "PATH=\"$PWD/scripts/bin:$PATH\" node scripts/benchmark.ts"
+    "benchmark": "PATH=\"$PWD/scripts/bin:$PATH\" node scripts/benchmark.ts",
+    "build": "node scripts/build.ts",
+    "build:check": "npm run build && npm run verify:build",
+    "verify:build": "node scripts/verify-build.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
