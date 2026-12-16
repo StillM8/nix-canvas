@@ -202,6 +202,7 @@ to be relied on to manage a real machine.
 | **Build graph** | ✅ The derivations of the toplevel, with inputs and outputs |
 | **Runtime freshness** | ✅ The host's systemd is observed, with a timestamp, freshness and scope. **No health probe is run, so no health is claimed.** |
 | **Declared vs observed** | ✅ The network, storage and security views say plainly what they cannot tell |
+| **Layout independence** | ✅ The layout lives in the XDG state directory, outside the evaluated project. Moving a node does not change the derivation |
 | **The report's view families** | ✅ All eleven of §7.1 are implemented, plus Store and Generations |
 | **CI** | ✅ Two jobs, green on every push |
 | **Version control** | ✅ Git, on GitHub |
