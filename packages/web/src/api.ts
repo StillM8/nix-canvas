@@ -107,6 +107,29 @@ export const api = {
       limits: string[];
     }>('/api/network'),
 
+  /** The security view: the declared identities, grants and references. */
+  security: () =>
+    getJson<{
+      outcome: { kind: string; reason?: string; message?: string };
+      identities: Array<{
+        name: string;
+        groups: string[];
+        isNormalUser: boolean;
+        hasPassword: boolean;
+        shell?: string;
+        isAdmin: boolean;
+      }>;
+      grants: Array<{ option: string; value: string; allows: string }>;
+      secrets: Array<{
+        path: string;
+        option: string;
+        owner?: string;
+        mode?: string;
+        valueRead: false;
+      }>;
+      limits: string[];
+    }>('/api/security'),
+
   /** The storage view: the declared volumes and devices. */
   storage: () =>
     getJson<{

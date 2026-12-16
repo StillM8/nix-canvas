@@ -25,6 +25,7 @@ type ViewName =
   | 'store'
   | 'network'
   | 'storage'
+  | 'security'
   | 'build'
   | 'runtime'
   | 'generations';
@@ -42,6 +43,7 @@ const VIEWS: View[] = [
   { id: 'store', label: 'Store' },
   { id: 'network', label: 'Network' },
   { id: 'storage', label: 'Storage' },
+  { id: 'security', label: 'Security' },
   { id: 'build', label: 'Build' },
   { id: 'runtime', label: 'Runtime' },
   { id: 'generations', label: 'Generations' },
@@ -83,6 +85,25 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  securityInfo: {
+    limits: string[];
+    identities: Array<{
+      name: string;
+      groups: string[];
+      isNormalUser: boolean;
+      hasPassword: boolean;
+      shell?: string;
+      isAdmin: boolean;
+    }>;
+    grants: Array<{ option: string; value: string; allows: string }>;
+    secrets: Array<{
+      path: string;
+      option: string;
+      owner?: string;
+      mode?: string;
+      valueRead: false;
+    }>;
+  } | null;
   networkInfo: {
     limits: string[];
     interfaces: Array<{ name: string; addresses: string[]; mtu?: number; up?: boolean }>;
@@ -171,6 +192,7 @@ const state: State = {
   buildInfo: null,
   networkInfo: null,
   storageInfo: null,
+  securityInfo: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -908,6 +930,93 @@ function render(): void {
       break;
     }
 
+    case 'security': {
+      const sec = state.securityInfo;
+      if (!sec) {
+        html += '<p class="dim">Reading the declared security policy…</p>';
+      } else {
+        html += (sec.limits ?? [])
+          .map((l) => `<div class="notice" data-kind="unknown">${esc(l)}</div>`)
+          .join('');
+
+        const admins = sec.identities.filter((i) => i.isAdmin);
+
+        if (state.showGraph) {
+          const tree: MachineNode = {
+            id: 'sec-root',
+            label: 'Security',
+            sub: `${sec.identities.length} identities, ${sec.grants.length} grants`,
+            kind: 'host',
+            children: [
+              {
+                id: 'sec:grants',
+                label: 'Privilege grants',
+                sub: `${sec.grants.length}`,
+                kind: 'group',
+                children: sec.grants.map((g, i) => ({
+                  id: `grant:${i}`,
+                  label: g.option,
+                  sub: g.value,
+                  kind: 'item' as const,
+                })),
+              },
+              {
+                id: 'sec:admins',
+                label: 'Administrative accounts',
+                sub: `${admins.length}`,
+                kind: 'group',
+                children: admins.slice(0, 12).map((i) => ({
+                  id: `identity:${i.name}`,
+                  label: i.name,
+                  sub: i.groups.join(', '),
+                  kind: 'item' as const,
+                })),
+              },
+              {
+                id: 'sec:secrets',
+                label: 'Secret references',
+                sub: `${sec.secrets.length} (values never read)`,
+                kind: 'group',
+              },
+            ],
+          };
+          html += renderCanvas(tree);
+        }
+
+        if (state.showTable) {
+          const rows = sec.identities.map((i) => [
+            `<span class="cell-name" data-id="identity:${esc(i.name)}">${esc(i.name)}</span>`,
+            `<span class="mono dim">${esc(i.groups.join(', ') || '—')}</span>`,
+            `<span class="badge" data-tone="${i.isAdmin ? 'warn' : 'muted'}">${
+              i.isAdmin ? 'administrative' : 'normal'
+            }</span>`,
+            `<span class="badge" data-tone="${i.hasPassword ? 'ok' : 'muted'}">${
+              i.hasPassword ? 'password set' : 'no password'
+            }</span>`,
+          ]);
+          html += table(['User', 'Groups', 'Privilege', 'Authentication'], rows);
+
+          const grantRows = sec.grants.map((g) => [
+            `<span class="mono">${esc(g.option)}</span>`,
+            `<span class="mono">${esc(g.value)}</span>`,
+            `<span class="dim">${esc(g.allows)}</span>`,
+          ]);
+          html += table(['Grant', 'Value', 'Allows'], grantRows);
+
+          if (sec.secrets.length > 0) {
+            const secretRows = sec.secrets.map((s) => [
+              `<span class="mono">${esc(s.path)}</span>`,
+              `<span class="mono dim">${esc(s.option)}</span>`,
+              `<span class="badge" data-tone="muted">value not read</span>`,
+            ]);
+            html += table(['Reference', 'Declared by', 'State'], secretRows);
+          }
+        }
+        countEl.textContent = `${sec.identities.length} identities, ${admins.length} administrative`;
+      }
+      break;
+    }
+
     case 'build': {
       // The build graph: what a rebuild would actually build. The graph is
       // shown as a hierarchy of the derivations with the most inputs,
@@ -1344,9 +1453,14 @@ async function boot(): Promise<void> {
   }
 
   try {
-    const [network, storage] = await Promise.all([api.network(), api.storage()]);
+    const [network, storage, security] = await Promise.all([
+      api.network(),
+      api.storage(),
+      api.security(),
+    ]);
     state.networkInfo = network as never;
     state.storageInfo = storage as never;
+    state.securityInfo = security as never;
     render();
   } catch {
     /* the views report their own absence */

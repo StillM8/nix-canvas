@@ -31,6 +31,7 @@ import {
   observeUnits,
   readToplevelGraph,
   readNetworkView,
+  readSecurityView,
   readStorageView,
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
@@ -468,6 +469,25 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         interfaces: outcome.kind === 'known' ? outcome.value.interfaces : [],
         listeners: outcome.kind === 'known' ? outcome.value.listeners : [],
         policies: outcome.kind === 'known' ? outcome.value.policies : [],
+        limits: outcome.kind === 'known' ? outcome.value.limits : [],
+      });
+      return;
+    }
+
+    // --- the security view -------------------------------------------------
+    if (path === '/api/security') {
+      const outcome = await cached('security', () =>
+        readSecurityView({
+          cwd: root,
+          attribute: attribute ?? 'nixosConfigurations.host',
+          timeoutMs: opts.timeoutMs,
+        }),
+      );
+      sendJson(res, 200, {
+        outcome,
+        identities: outcome.kind === 'known' ? outcome.value.identities : [],
+        grants: outcome.kind === 'known' ? outcome.value.grants : [],
+        secrets: outcome.kind === 'known' ? outcome.value.secrets : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
       });
       return;
