@@ -7,7 +7,7 @@
   boot.loader.grub.devices = [ "/dev/sda" ];
   system.stateVersion = "26.11";
 
-  networking.hostName = "renamed-by-ui";
+  networking.hostName = "demo-machine";
   networking.firewall.allowedTCPPorts = [ 22 80 ];
 
   services.openssh.enable = true;

@@ -68,11 +68,20 @@ export PATH="$PWD/scripts/bin:$PATH"   # put the container-backed `nix` on PATH
 
 npm install
 npm run typecheck
-npm test                               # 39 tests, against a real Nix
+npm test                               # 196 tests, against a real Nix
 
-node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
+# Point it at YOUR project. The demo/ directory is a working one to try it on.
+node packages/server/src/main.ts --root "$PWD/demo" --port 8477
 # → http://127.0.0.1:8477
 ```
+
+The `--root` is the project to inspect: a directory with a `flake.nix`. Point it at your
+own configuration and it reads that. `demo/` is a small working NixOS configuration
+included so you can try it without writing one first.
+
+**The server needs no PATH setup.** It resolves the Nix itself, through the container
+wrapper, the same way the adapter does — so it works whether or not
+`scripts/bin` is on your PATH.
 
 There is **no build step**. Node 26 runs TypeScript natively, and the server transpiles
 the browser client on the fly with `module.stripTypeScriptTypes`. There is no bundler, no
