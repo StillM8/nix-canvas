@@ -15,10 +15,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p packages/protocol/tsconfig.json && tsc --noEmit -p packages/adapter/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
-    "test": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts",
+    "test": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts packages/server/test/api.test.ts packages/server/test/planner.test.ts",
     "test:unit": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/unit.test.ts packages/adapter/test/nixparse.test.ts packages/adapter/test/edit.test.ts",
     "test:integration": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/adapter/test/integration.test.ts packages/adapter/test/safety.test.ts",
-    "test:server": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/server/test/api.test.ts",
+    "test:server": "PATH=\"$PWD/scripts/bin:$PATH\" node --test packages/server/test/api.test.ts packages/server/test/planner.test.ts",
     "container:up": "./scripts/nix-container.sh up",
     "container:down": "./scripts/nix-container.sh down",
     "container:status": "./scripts/nix-container.sh status",

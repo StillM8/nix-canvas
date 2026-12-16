@@ -187,6 +187,99 @@ test('concurrent identical requests share one evaluation', async () => {
   );
 });
 
+test('a change can be planned and applied through the API', async () => {
+  // The fixture is edited for real, so a copy is used.
+  const { mkdtemp, copyFile, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const pathMod = await import('node:path');
+
+  const dir = await mkdtemp(pathMod.join(tmpdir(), 'nixcanvas-api-edit-'));
+  await copyFile(
+    pathMod.join(FIXTURES, 'configuration.nix'),
+    pathMod.join(dir, 'configuration.nix'),
+  );
+
+  // A server over the copy.
+  const { startServer } = await import('../src/api.ts');
+  const editServer = await startServer({
+    root: dir,
+    port: 0,
+    journalPath: pathMod.join(dir, 'journal.sqlite'),
+  });
+
+  try {
+    const { contentHash } = await import('@nixcanvas/adapter');
+    const file = pathMod.join(dir, 'configuration.nix');
+    const original = await readFile(file, 'utf8');
+
+    // 1. Plan.
+    const planRes = await fetch(`http://127.0.0.1:${editServer.port}/api/plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        edits: [
+          {
+            file: 'configuration.nix',
+            path: ['networking', 'hostName'],
+            value: { kind: 'string', value: 'planned-host' },
+            expectedHash: contentHash(original),
+          },
+        ],
+      }),
+    });
+    assert.equal(planRes.status, 200);
+    const plan = (await planRes.json()) as {
+      digest: string;
+      applicable: boolean;
+      changes: Array<{ diff: string[]; content?: string }>;
+    };
+    assert.equal(plan.applicable, true);
+    assert.ok(plan.digest);
+    assert.ok(plan.changes[0]?.content?.includes('"planned-host"'));
+
+    // Planning must NOT have written anything.
+    assert.equal(await readFile(file, 'utf8'), original);
+
+    // 2. Apply, quoting the digest.
+    const applyRes = await fetch(`http://127.0.0.1:${editServer.port}/api/apply`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ digest: plan.digest }),
+    });
+    assert.equal(applyRes.status, 200);
+    const applied = (await applyRes.json()) as { kind: string; files: string[] };
+    assert.equal(applied.kind, 'applied');
+    assert.deepEqual(applied.files, ['configuration.nix']);
+
+    const written = await readFile(file, 'utf8');
+    assert.ok(written.includes('networking.hostName = "planned-host";'));
+    // The rest of the file must be untouched.
+    assert.ok(written.includes('time.timeZone = "Asia/Karachi";'));
+
+    // 3. The same plan cannot be applied twice.
+    const again = await fetch(`http://127.0.0.1:${editServer.port}/api/apply`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ digest: plan.digest }),
+    });
+    assert.equal(again.status, 404, 'a spent plan must not be reusable');
+  } finally {
+    await editServer.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a plan request with a malformed body is rejected', async () => {
+  const res = await fetch(`${base}/api/plan`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ notEdits: true }),
+  });
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { kind: string };
+  assert.equal(body.kind, 'error');
+});
+
 test('the web client is served', async () => {
   const res = await fetch(`${base}/`);
   assert.equal(res.status, 200);

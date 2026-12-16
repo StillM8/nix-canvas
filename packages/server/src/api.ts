@@ -27,6 +27,12 @@ import {
 } from '@nixcanvas/adapter';
 import { JobJournal } from './journal.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
+import {
+  applyPlan,
+  planChanges,
+  type ChangePlan,
+  type PlannedEdit,
+} from './planner.ts';
 
 export interface ServerOptions {
   /** Directory the server runs in; the project is resolved relative to it. */
@@ -95,6 +101,15 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
 
   const cache = new Map<string, Cached>();
   const CACHE_TTL_MS = 5_000;
+
+  /**
+   * Plans awaiting approval.
+   *
+   * A plan is held here until it is applied by digest, or until the
+   * process ends. It holds the exact proposed content, so the apply is
+   * deterministic and the digest is meaningful.
+   */
+  const plans = new Map<string, ChangePlan>();
 
   /**
    * In-flight requests, keyed by cache key.
@@ -263,6 +278,81 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       return;
     }
 
+    // --- change planning (Gate 2) ----------------------------------------
+    // A plan is NEVER applied implicitly. The client asks for a plan,
+    // shows it to the user, and then applies it by quoting the plan's
+    // digest. That is the mechanism behind the report's "reviewable
+    // change set" requirement (§7.3) and its plan-digest binding (§9.2).
+    if (path === '/api/plan') {
+      const body = (await readJsonBody(req)) as { edits?: PlannedEdit[] } | null;
+      if (!body || !Array.isArray(body.edits)) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected a body of the shape {"edits": [...]}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const plan = await planChanges({ root, edits: body.edits });
+      // The plan is kept so it can be applied by digest.
+      plans.set(plan.digest, plan);
+      sendJson(res, 200, plan);
+      return;
+    }
+
+    if (path === '/api/apply') {
+      const body = (await readJsonBody(req)) as
+        | { digest?: string; planId?: string }
+        | null;
+      const digest = body?.digest;
+      if (!digest) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected a body of the shape {"digest": "..."}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const plan = plans.get(digest);
+      if (!plan) {
+        sendJson(res, 404, {
+          kind: 'error',
+          category: 'not-found',
+          message:
+            'No plan with that digest. Plan changes again and review the ' +
+            'new plan before applying it.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const result = await applyPlan({ root, plan, expectedDigest: digest });
+      if (result.kind === 'rejected') {
+        // The plan is spent: it must not be applied a second time.
+        plans.delete(digest);
+        sendJson(res, 409, {
+          kind: 'error',
+          category: result.category === 'stale' ? 'evaluation-failed' : 'internal',
+          message: result.reason,
+          detail: result.detail,
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      plans.delete(digest);
+      sendJson(res, 200, result);
+      return;
+    }
+
     // --- jobs ------------------------------------------------------------
     if (path.startsWith('/api/jobs/')) {
       const id = path.slice('/api/jobs/'.length);
@@ -336,6 +426,26 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
       journal.close();
     },
   };
+}
+
+/** Read and parse a JSON request body, with a size limit. */
+async function readJsonBody(
+  req: IncomingMessage,
+  limitBytes = 4 * 1024 * 1024,
+): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    size += buf.length;
+    if (size > limitBytes) {
+      throw new Error('the request body is too large');
+    }
+    chunks.push(buf);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (text.trim() === '') return null;
+  return JSON.parse(text);
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
