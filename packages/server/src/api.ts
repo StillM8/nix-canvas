@@ -33,6 +33,7 @@ import {
   readNetworkView,
   readFleetView,
   readGitHistory,
+  planDeployment,
   readHistoricalGenerations,
   readSecurityView,
   readStorageView,
@@ -567,6 +568,52 @@ export async function startServer(opts: ServerOptions): Promise<NixCanvasServer>
         tags: outcome.kind === 'known' ? outcome.value.tags : [],
         limits: outcome.kind === 'known' ? outcome.value.limits : [],
       });
+      return;
+    }
+
+    // --- the deployment plan ---------------------------------------------
+    // Planning is SAFE: it describes what would happen and binds the
+    // description to a digest. It performs no privileged action, so the
+    // controller that draws the canvas can build a plan for a human to
+    // review.
+    if (path === '/api/deploy/plan') {
+      const body = (await readJsonBody(req)) as
+        | {
+            revision?: string;
+            sourceHashes?: Record<string, string>;
+            host?: string;
+            configuration?: string;
+            system?: string;
+            changedOptions?: string[];
+            knownFailures?: string[];
+          }
+        | null;
+
+      if (!body?.revision || !body.host) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message:
+            'Expected {"revision": "...", "host": "...", "sourceHashes": {...}}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const plan = planDeployment({
+        revision: body.revision,
+        sourceHashes: body.sourceHashes ?? {},
+        target: {
+          host: body.host,
+          configuration: body.configuration ?? 'host',
+          system: body.system ?? 'x86_64-linux',
+        },
+        changedOptions: body.changedOptions,
+        knownFailures: body.knownFailures,
+      });
+
+      sendJson(res, 200, { plan });
       return;
     }
 

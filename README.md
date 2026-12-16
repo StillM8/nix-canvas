@@ -227,6 +227,13 @@ nothing else, stale-edit refusal, and a digest-bound plan → review → apply c
 is **not** there is deployment. An edit changes a source file; nothing rebuilds or
 activates it.
 
+The deployment machinery follows the report's shape (§9.2, §10.2): a plan is a
+structured, digest-bound DESCRIPTION; the executor is a separate component that holds
+the privilege; every mutating step is preceded by a revalidation of the source, the
+target and the deployment lease; and no user string ever reaches a command line,
+because the commands are argument arrays. What is **not** there is a deployment
+adapter — so a plan reports that it needs one and changes nothing.
+
 Gate 3 — a real connection, with credentials, private routing and readiness — has not
 been started. It is the highest-risk piece of the report and it should not be rushed.
 
