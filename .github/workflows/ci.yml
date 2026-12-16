@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Type checking needs no Nix at all.
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck every package
+        run: npm run typecheck
+
+  # The test suite runs against a REAL Nix, because the point of the
+  # adapter is to talk to the real evaluator rather than to a mock.
+  #
+  # The `nixos/nix` image is a pure Nix store with no /lib and no
+  # distribution, so Node is provided BY NIX rather than installed from a
+  # tarball. That keeps the environment identical to the one the project
+  # develops against, and it pins the Node version the same way the Nix
+  # version is pinned.
+  test:
+    name: Test (Nix 2.35.6)
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/nixos/nix:2.35.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Provide Node through Nix
+        run: |
+          set -eu
+          echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf 2>/dev/null || true
+          nix profile install nixpkgs#nodejs_24
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+
+      - name: Show the environment
+        run: |
+          nix --version
+          node --version
+          npm --version
+
+      - name: Install the dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Enable the Nix features the adapter needs
+        run: |
+          mkdir -p /etc/nix
+          printf 'experimental-features = nix-command flakes\nallow-import-from-derivation = false\nsandbox = true\n' > /etc/nix/nix.conf
+          nix show-config 2>/dev/null | grep -E "experimental-features|allow-import-from-derivation" || true
+
+      - name: Run the test suite
+        run: npm test
+
+      - name: Upload the job journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-journal
+          path: nixcanvas/fixtures/.nixcanvas/
+          if-no-files-found: ignore

@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Runtime state — the job journal must never be committed
+.nixcanvas/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# The fixture's own lock file is committed (it pins the revision), but
+# transient Nix state is not.
+fixtures/result
+fixtures/result-*
+
+# Editor and OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Logs
+*.log

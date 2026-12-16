@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# A `nix` executable that forwards to the isolated NixCanvas container.
+#
+# The host deliberately has no Nix. This wrapper lets the adapter call a
+# normal `nix` binary while every actual invocation happens inside the
+# pinned container. Paths under the project root are translated between the
+# host mount and the container mount so both agree on the filesystem.
+#
+# `nix-store` and `nix-env` are forwarded too: they are legacy but still
+# supported, and `nix-store --query --references` / `--roots` have no
+# equivalent in the `nix` CLI.
+set -euo pipefail
+
+NAME="${NC_NAME:-nixcanvas-nix}"
+PROJECT_ROOT="${NC_PROJECT_ROOT:-/mnt/ssd256/projects/Nix canvas/nixcanvas}"
+CONTAINER_ROOT="/workspace"
+
+translate() {
+  local arg="$1"
+  if [[ "$arg" == "$PROJECT_ROOT"* ]]; then
+    printf '%s' "${arg/$PROJECT_ROOT/$CONTAINER_ROOT}"
+  else
+    printf '%s' "$arg"
+  fi
+}
+
+# This script is installed as `nix`, but it also forwards the legacy Nix
+# tools, which are invoked by their own names. The dispatch is therefore on
+# the name the script was called as, not on the first argument.
+#
+# The legacy tools live in the system Nix profile rather than in the
+# user's, so they are invoked by their full path.
+LEGACY_PREFIX="/nix/var/nix/profiles/default/bin"
+SELF="$(basename "$0")"
+
+COMMAND="nix"
+case "$SELF" in
+  nix-store|nix-env|nix-build|nix-shell|nix-instantiate|nix-copy|nix-hash|nix-collect-garbage)
+    COMMAND="$LEGACY_PREFIX/$SELF"
+    ;;
+esac
+
+ARGS=()
+for arg in "$@"; do
+  ARGS+=("$(translate "$arg")")
+done
+
+# The container's working directory is the translated cwd of the caller.
+# Only host paths need translating; a path that is already inside the
+# container's namespace (/workspace/...) is passed through unchanged.
+CWD="${PWD}"
+if [[ "$CWD" == "$PROJECT_ROOT"* ]]; then
+  CWD="${CWD/$PROJECT_ROOT/$CONTAINER_ROOT}"
+fi
+
+exec podman exec \
+  --workdir "$CWD" \
+  -e "NIX_CONFIG=experimental-features = nix-command flakes
+allow-import-from-derivation = false
+sandbox = true" \
+  "$NAME" "$COMMAND" "${ARGS[@]}"

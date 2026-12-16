@@ -1,0 +1,350 @@
+/**
+ * The NixCanvas HTTP API.
+ *
+ * Every endpoint returns a STRUCTURED outcome rather than a bare value, so
+ * the client can always distinguish "here is the answer" from "we do not
+ * know" from "the query failed". The report is emphatic about this:
+ * "Unknown must never become an implicit success" (executive decision).
+ */
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type {
+  AttrPath,
+  CapabilityReport,
+  Outcome,
+  ProjectRef,
+} from '@nixcanvas/protocol';
+
+import {
+  inspectGenerations,
+  inspectModuleGraph,
+  inspectOption,
+  inspectPackages,
+  inspectProject,
+  probeCapabilities,
+} from '@nixcanvas/adapter';
+import { JobJournal } from './journal.ts';
+import { serveStatic, defaultWebRoot } from './static.ts';
+
+export interface ServerOptions {
+  /** Directory the server runs in; the project is resolved relative to it. */
+  root: string;
+  /** Flake attribute to inspect, e.g. nixosConfigurations.host. */
+  attribute?: string;
+  /** Port to listen on. 0 picks a free port. */
+  port?: number;
+  /** Where to keep the job journal. */
+  journalPath?: string;
+  /** Timeout for Nix invocations. */
+  timeoutMs?: number;
+  /** Directory holding the web client assets. */
+  webRoot?: string;
+}
+
+export interface NixCanvasServer {
+  /** The underlying HTTP server. */
+  server: ReturnType<typeof createServer>;
+  /** The job journal. */
+  journal: JobJournal;
+  /** The port actually bound. */
+  port: number;
+  close(): Promise<void>;
+}
+
+interface Cached {
+  value: unknown;
+  at: number;
+  revision?: string;
+}
+
+/**
+ * Start the API server.
+ *
+ * The project path is resolved relative to `root` and must exist. We do
+ * not accept an arbitrary path from the client: the server is a local
+ * administrative tool, and letting the browser choose what to inspect
+ * would be an arbitrary-file-read primitive.
+ */
+export async function startServer(opts: ServerOptions): Promise<NixCanvasServer> {
+  const root = resolve(opts.root);
+  const attribute = opts.attribute ?? 'nixosConfigurations.host';
+  const journalPath =
+    opts.journalPath ?? resolve(root, '.nixcanvas/journal.sqlite');
+  const journal = new JobJournal({ path: journalPath });
+
+  // A job left running by a previous controller has an UNCERTAIN outcome.
+  const recovered = journal.markInterruptedAsUnknown();
+  if (recovered > 0) {
+    console.warn(
+      `[nixcanvas] ${recovered} job(s) were interrupted by a restart and are marked unknown.`,
+    );
+  }
+
+  const project: ProjectRef = { path: root, attribute };
+  const inspectOpts = {
+    project,
+    cwd: root,
+    timeoutMs: opts.timeoutMs ?? 180_000,
+  };
+
+  // Capability detection is cheap-ish but not free, and its result only
+  // changes when the Nix installation changes. Cache it briefly.
+  let capabilityCache: { report: CapabilityReport; at: number } | null = null;
+
+  const cache = new Map<string, Cached>();
+  const CACHE_TTL_MS = 5_000;
+
+  /**
+   * In-flight requests, keyed by cache key.
+   *
+   * Every inspection spawns a Nix process, which is expensive. Without
+   * coalescing, twenty browsers opening the same view at once would spawn
+   * twenty evaluators and the last one to finish would win. With it, they
+   * share ONE evaluation and all get the same answer — which is also the
+   * honest answer, because they asked the same question of the same
+   * revision.
+   */
+  const inFlight = new Map<string, Promise<unknown>>();
+
+  async function cached<T>(
+    key: string,
+    compute: () => Promise<T>,
+  ): Promise<T> {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      return hit.value as T;
+    }
+
+    const running = inFlight.get(key);
+    if (running) {
+      return running as Promise<T>;
+    }
+
+    const promise = compute()
+      .then((value) => {
+        cache.set(key, { value, at: Date.now() });
+        return value;
+      })
+      .finally(() => {
+        inFlight.delete(key);
+      });
+
+    inFlight.set(key, promise);
+    return promise;
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((err: unknown) => {
+      // A malformed request URI is a CLIENT error, not a server error. The
+      // URL parser throws before any routing happens, so it must not be
+      // reported as a 500.
+      const isUriProblem =
+        err instanceof URIError ||
+        /URI malformed|Invalid URL|decodeURIComponent/i.test(
+          err instanceof Error ? err.message : String(err),
+        );
+      sendJson(res, isUriProblem ? 400 : 500, {
+        kind: 'error',
+        category: isUriProblem ? 'parse-failed' : 'internal',
+        message: err instanceof Error ? err.message : String(err),
+        evidence: 'derived',
+        completeness: 'error',
+      });
+    });
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const path = url.pathname;
+
+    // --- health ----------------------------------------------------------
+    if (path === '/api/health') {
+      let caps = null;
+      try {
+        const report = await getCapabilities();
+        caps = report.capabilities;
+      } catch {
+        caps = null;
+      }
+      sendJson(res, 200, { ok: true, nix: caps });
+      return;
+    }
+
+    // --- capabilities ----------------------------------------------------
+    if (path === '/api/capabilities') {
+      const report = await getCapabilities();
+      sendJson(res, 200, report);
+      return;
+    }
+
+    // --- project ---------------------------------------------------------
+    if (path === '/api/project') {
+      const outcome = await cached('project', () => inspectProject(inspectOpts));
+      sendJson(res, 200, {
+        path: root,
+        attribute,
+        systems:
+          outcome.kind === 'known' ? outcome.value.systems : [],
+        outcome,
+      });
+      return;
+    }
+
+    // --- modules ---------------------------------------------------------
+    if (path === '/api/modules') {
+      const outcome = await cached('modules', () => inspectModuleGraph(inspectOpts));
+      sendJson(res, 200, {
+        graph: outcome.kind === 'known' ? outcome.value : [],
+        outcome,
+      });
+      return;
+    }
+
+    // --- packages --------------------------------------------------------
+    if (path === '/api/packages') {
+      const outcome = await cached('packages', () => inspectPackages(inspectOpts));
+      sendJson(res, 200, {
+        packages: outcome.kind === 'known' ? outcome.value.packages : [],
+        scopes: outcome.kind === 'known' ? outcome.value.scopes : [],
+        outcome,
+      });
+      return;
+    }
+
+    // --- generations -----------------------------------------------------
+    if (path === '/api/generations') {
+      const outcome = await cached('generations', () => inspectGenerations(inspectOpts));
+      sendJson(res, 200, {
+        generations: outcome.kind === 'known' ? outcome.value : [],
+        outcome,
+      });
+      return;
+    }
+
+    // --- a single option -------------------------------------------------
+    // The path is a JSON array of segments, so a segment containing a dot
+    // survives the round trip intact (report B-36).
+    if (path.startsWith('/api/options/')) {
+      const raw = decodeURIComponent(path.slice('/api/options/'.length));
+      let segments: AttrPath;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.every((s) => typeof s === 'string')) {
+          throw new Error('expected a JSON array of strings');
+        }
+        segments = parsed as AttrPath;
+      } catch {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message:
+            'The option path must be a JSON array of segments, e.g. ' +
+            '["networking","hostName"].',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      // Option inspections are the most repeated query and the most
+      // expensive, so they are cached and coalesced like the others. The
+      // cache key is the segment path, so two different options never
+      // share an answer.
+      const cacheKey = `option:${JSON.stringify(segments)}`;
+      const outcome = await cached(cacheKey, () =>
+        inspectOption(inspectOpts, segments),
+      );
+      sendJson(res, 200, {
+        option: outcome.kind === 'known' ? outcome.value : null,
+        outcome,
+      });
+      return;
+    }
+
+    // --- jobs ------------------------------------------------------------
+    if (path.startsWith('/api/jobs/')) {
+      const id = path.slice('/api/jobs/'.length);
+      const job = journal.get(id);
+      if (!job) {
+        sendJson(res, 404, {
+          kind: 'error',
+          category: 'not-found',
+          message: `No job with id ${id}`,
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      sendJson(res, 200, job);
+      return;
+    }
+
+    if (path === '/api/jobs') {
+      sendJson(res, 200, { jobs: journal.list(50) });
+      return;
+    }
+
+    // --- the web UI ------------------------------------------------------
+    if (
+      path === '/' ||
+      path === '/index.html' ||
+      path.endsWith('.ts') ||
+      path.endsWith('.js') ||
+      path.endsWith('.css')
+    ) {
+      const served = await serveStatic(
+        { root: opts.webRoot ?? defaultWebRoot() },
+        path,
+        res,
+      );
+      if (served) return;
+    }
+
+    sendJson(res, 404, {
+      kind: 'error',
+      category: 'not-found',
+      message: `No route for ${path}`,
+      evidence: 'derived',
+      completeness: 'error',
+    });
+  }
+
+  async function getCapabilities(): Promise<CapabilityReport> {
+    if (capabilityCache && Date.now() - capabilityCache.at < 30_000) {
+      return capabilityCache.report;
+    }
+    const report = await probeCapabilities({ cwd: root, timeoutMs: 60_000 });
+    capabilityCache = { report, at: Date.now() };
+    return report;
+  }
+
+  const port = await new Promise<number>((resolvePort) => {
+    server.listen(opts.port ?? 0, '127.0.0.1', () => {
+      const address = server.address();
+      resolvePort(typeof address === 'object' && address ? address.port : 0);
+    });
+  });
+
+  return {
+    server,
+    journal,
+    port,
+    async close() {
+      await new Promise<void>((done) => server.close(() => done()));
+      journal.close();
+    },
+  };
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(payload);
+}
+
+export type { Outcome };

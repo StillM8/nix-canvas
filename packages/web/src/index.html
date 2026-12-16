@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NixCanvas — a visual control plane for Nix</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>NixCanvas</h1>
+        <span class="tag">inspection first</span>
+      </div>
+      <nav class="views" aria-label="Views">
+        <button class="view-btn is-active" data-view="machine" aria-current="page">Machine</button>
+        <button class="view-btn" data-view="packages">Packages</button>
+        <button class="view-btn" data-view="modules">Modules</button>
+        <button class="view-btn" data-view="options">Options</button>
+        <button class="view-btn" data-view="generations">Generations</button>
+      </nav>
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="status-dot" data-state="unknown" aria-hidden="true"></span>
+        <span id="status-text">connecting…</span>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <label class="search">
+        <span class="sr-only">Filter</span>
+        <input id="filter" type="search" placeholder="Filter…" autocomplete="off" />
+      </label>
+      <div class="toolbar-right">
+        <span class="count" id="count"></span>
+        <label class="toggle">
+          <input type="checkbox" id="show-graph" checked />
+          <span>Canvas</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="show-table" checked />
+          <span>Table</span>
+        </label>
+      </div>
+    </div>
+
+    <main id="main">
+      <p class="loading">Loading…</p>
+    </main>
+
+    <!-- The graph and the table are BOTH always rendered. The report requires
+         "A table/tree alternative to every graph" (report §7.3) and an
+         accessible relationships list for screen-reader and keyboard users. -->
+    <aside id="inspector" class="inspector" hidden>
+      <header>
+        <h2 id="inspector-title">Inspector</h2>
+        <button id="inspector-close" aria-label="Close inspector">✕</button>
+      </header>
+      <div id="inspector-body"></div>
+    </aside>
+
+    <footer class="statusbar" id="statusbar">
+      <span id="evidence-note"></span>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

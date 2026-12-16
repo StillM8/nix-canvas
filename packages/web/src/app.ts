@@ -1,0 +1,746 @@
+/**
+ * NixCanvas — the client application.
+ *
+ * Built as plain ES modules with no bundler, so it runs directly from the
+ * server with nothing to build. The canvas is hand-drawn SVG rather than a
+ * graph library: at this stage the graph families are small and explicit,
+ * and a dependency-free implementation keeps the whole thing inspectable.
+ *
+ * Two rules from the report shape this file:
+ *  - "A table/tree alternative to every graph" (§7.3). Both are always
+ *    rendered; neither is a fallback for the other.
+ *  - "A screen reader and keyboard user must have an equivalent
+ *    relationships list" (§7.2). Selecting a node also lists its
+ *    relationships in text.
+ */
+
+import { api } from './api.ts';
+import type { ModuleNode, OptionValue, PackageRef } from '@nixcanvas/protocol';
+
+type ViewName = 'machine' | 'packages' | 'modules' | 'options' | 'generations';
+
+interface View {
+  id: ViewName;
+  label: string;
+}
+
+const VIEWS: View[] = [
+  { id: 'machine', label: 'Machine' },
+  { id: 'packages', label: 'Packages' },
+  { id: 'modules', label: 'Modules' },
+  { id: 'options', label: 'Options' },
+  { id: 'generations', label: 'Generations' },
+];
+
+interface State {
+  view: ViewName;
+  filter: string;
+  showGraph: boolean;
+  showTable: boolean;
+  selected: string | null;
+  modules: ModuleNode[];
+  packages: PackageRef[];
+  capabilities: Awaited<ReturnType<typeof api.capabilities>> | null;
+  lastOutcomeKind: string;
+  moduleOutcome: unknown;
+  packageOutcome: unknown;
+}
+
+const state: State = {
+  view: 'machine',
+  filter: '',
+  showGraph: true,
+  showTable: true,
+  selected: null,
+  modules: [],
+  packages: [],
+  capabilities: null,
+  lastOutcomeKind: 'unknown',
+  moduleOutcome: null,
+  packageOutcome: null,
+};
+
+const $ = <T extends HTMLElement>(id: string): T =>
+  document.getElementById(id) as T;
+
+const main = $<HTMLElement>('main');
+const statusDot = document.querySelector('.status-dot') as HTMLElement;
+const statusText = $<HTMLElement>('status-text');
+const countEl = $<HTMLElement>('count');
+const evidenceNote = $<HTMLElement>('evidence-note');
+const inspector = $<HTMLElement>('inspector');
+// The `hidden` attribute is overridden by the inspector's `display:flex`,
+// so the closed state is enforced in CSS AND by removing the node from the
+// accessibility tree.
+inspector.setAttribute('aria-hidden', 'true');
+const inspectorTitle = $<HTMLElement>('inspector-title');
+const inspectorBody = $<HTMLElement>('inspector-body');
+
+/** Escape text for safe insertion into HTML. */
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Render an OptionValue as readable text. */
+function renderValue(value: OptionValue | undefined): string {
+  if (!value) return '(none)';
+  switch (value.kind) {
+    case 'scalar':
+      return value.value === null ? 'null' : String(value.value);
+    case 'list':
+      return `[ ${value.value.map(renderValue).join(', ')} ]`;
+    case 'set': {
+      const entries = Object.entries(value.value);
+      if (entries.length === 0) return '{ }';
+      return `{ ${entries.map(([k, v]) => `${k} = ${renderValue(v)}`).join(', ')} }`;
+    }
+    case 'opaque':
+      return `⟨opaque: ${value.reason}⟩`;
+    case 'unset':
+      return '⟨unset⟩';
+    case 'unset-inherit':
+      return '⟨unset, inherited⟩';
+  }
+}
+
+/** Truncate a long string for a table cell. */
+function truncate(text: string, max = 90): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function setStatus(stateName: 'ok' | 'warn' | 'error' | 'unknown', text: string): void {
+  statusDot.dataset.state = stateName;
+  statusText.textContent = text;
+}
+
+function matchesFilter(...fields: unknown[]): boolean {
+  const needle = state.filter.trim().toLowerCase();
+  if (needle === '') return true;
+  return fields.some((f) => String(f ?? '').toLowerCase().includes(needle));
+}
+
+// ---------------------------------------------------------------- machine
+
+interface MachineNode {
+  id: string;
+  label: string;
+  sub: string;
+  kind: 'host' | 'group' | 'item';
+  children?: MachineNode[];
+}
+
+function buildMachineTree(): MachineNode {
+  const pkgCount = state.packages.length;
+  const modCount = state.modules.length;
+  const owned = state.modules.filter((m) => m.file.includes('-source/') && !m.file.includes('nixpkgs'));
+
+  return {
+    id: 'host',
+    label: 'Host',
+    sub: 'nixosConfigurations.host',
+    kind: 'host',
+    children: [
+      {
+        id: 'group:packages',
+        label: 'Explicit system packages',
+        sub: `${pkgCount} in scope`,
+        kind: 'group',
+        children: state.packages.slice(0, 14).map((p) => ({
+          id: `pkg:${p.name}`,
+          label: p.name,
+          sub: p.version ?? p.scope,
+          kind: 'item' as const,
+        })),
+      },
+      {
+        id: 'group:modules',
+        label: 'Module composition',
+        sub: `${modCount} modules`,
+        kind: 'group',
+        children: owned.slice(0, 14).map((m) => ({
+          id: `mod:${m.key}`,
+          label: m.file.split('/').pop() ?? m.file,
+          sub: m.disabled ? 'disabled' : 'included',
+          kind: 'item' as const,
+        })),
+      },
+      {
+        id: 'group:packages-more',
+        label: `… ${Math.max(0, pkgCount - 14)} more packages`,
+        sub: 'see the table below',
+        kind: 'group',
+      },
+      {
+        id: 'group:options',
+        label: 'Options',
+        sub: 'evaluated on demand',
+        kind: 'group',
+        children: [
+          { id: 'opt:networking.hostName', label: 'networking.hostName', sub: 'string', kind: 'item' },
+          { id: 'opt:environment.systemPackages', label: 'environment.systemPackages', sub: 'list of package', kind: 'item' },
+          { id: 'opt:services.openssh.ports', label: 'services.openssh.ports', sub: 'list of int', kind: 'item' },
+          { id: 'opt:services.nginx.virtualHosts', label: 'services.nginx.virtualHosts', sub: 'submodule', kind: 'item' },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * Lay out a tree into columns.
+ *
+ * The layout is deliberately simple and computed away from the DOM: the
+ * report asks for layouts to be computed off the UI thread and for visible
+ * counts so virtualisation never appears as missing resources.
+ */
+function layoutTree(root: MachineNode): {
+  nodes: Array<MachineNode & { x: number; y: number }>;
+  edges: Array<{ from: string; to: string }>;
+  width: number;
+  height: number;
+} {
+  const nodes: Array<MachineNode & { x: number; y: number }> = [];
+  const edges: Array<{ from: string; to: string }> = [];
+  const NODE_W = 210;
+  const NODE_H = 46;
+  const GAP_X = 90;
+  const GAP_Y = 14;
+  const PAD = 20;
+
+  let maxDepth = 0;
+  const walkDepth = (node: MachineNode, depth: number): void => {
+    maxDepth = Math.max(maxDepth, depth);
+    node.children?.forEach((c) => walkDepth(c, depth + 1));
+  };
+  walkDepth(root, 0);
+
+  const columns: MachineNode[][] = Array.from({ length: maxDepth + 1 }, () => []);
+  const collect = (node: MachineNode, depth: number): void => {
+    columns[depth]?.push(node);
+    node.children?.forEach((c) => collect(c, depth + 1));
+  };
+  collect(root, 0);
+
+  // Each column is laid out top-aligned, and a node is centred against the
+  // vertical span of its children. This keeps the root on the left and the
+  // leaves on the right without any column drifting off-canvas.
+  const colY: number[][] = columns.map((col) =>
+    col.map((_, i) => PAD + i * (NODE_H + GAP_Y)),
+  );
+
+  // Resolve positions bottom-up so a parent can be centred on its children.
+  for (let d = columns.length - 1; d >= 0; d -= 1) {
+    const col = columns[d] ?? [];
+    const ys = colY[d] ?? [];
+    col.forEach((node, i) => {
+      const kids = node.children ?? [];
+      if (kids.length > 0) {
+        const childYs = kids
+          .map((c) => {
+            const cd = columns.findIndex((cc) => cc.includes(c));
+            const ci = (columns[cd] ?? []).indexOf(c);
+            return cd >= 0 && ci >= 0 ? (colY[cd]?.[ci] ?? 0) : 0;
+          })
+          .filter((y) => y > 0);
+        if (childYs.length > 0) {
+          const min = Math.min(...childYs);
+          const max = Math.max(...childYs);
+          ys[i] = (min + max) / 2;
+        }
+      }
+    });
+  }
+
+  for (let d = 0; d < columns.length; d += 1) {
+    const col = columns[d] ?? [];
+    const ys = colY[d] ?? [];
+    col.forEach((node, i) => {
+      const x = PAD + d * (NODE_W + GAP_X);
+      const y = ys[i] ?? PAD + i * (NODE_H + GAP_Y);
+      nodes.push({ ...node, x, y });
+      node.children?.forEach((child) => {
+        edges.push({ from: node.id, to: child.id });
+      });
+    });
+  }
+
+  let maxY = 0;
+  for (const ys of colY) for (const y of ys) maxY = Math.max(maxY, y);
+
+  const width = PAD * 2 + (maxDepth + 1) * NODE_W + maxDepth * GAP_X;
+  const height = PAD * 2 + maxY + NODE_H;
+  return { nodes, edges, width, height };
+}
+
+function renderCanvas(tree: MachineNode): string {
+  const { nodes, edges, width, height } = layoutTree(tree);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+
+  const edgeSvg = edges
+    .map((e) => {
+      const from = byId.get(e.from);
+      const to = byId.get(e.to);
+      if (!from || !to) return '';
+      const x1 = from.x + 210;
+      const y1 = from.y + 23;
+      const x2 = to.x;
+      const y2 = to.y + 23;
+      const mid = (x1 + x2) / 2;
+      const path = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+      const kind = to.kind === 'item' ? 'import' : 'unknown';
+      return `<path class="edge" data-kind="${kind}" d="${path}" marker-end="url(#arrow)" />`;
+    })
+    .join('');
+
+  const nodeSvg = nodes
+    .map((n) => {
+      const selected = state.selected === n.id ? ' data-kind="selected"' : '';
+      const sub = esc(truncate(n.sub, 34));
+      return (
+        `<g class="node"${selected} data-id="${esc(n.id)}" tabindex="0" role="button" ` +
+        `aria-label="${esc(n.label)}, ${esc(n.sub)}">` +
+        `<rect x="${n.x}" y="${n.y}" width="210" height="46" />` +
+        `<text x="${n.x + 10}" y="${n.y + 19}">${esc(truncate(n.label, 30))}</text>` +
+        `<text class="sub" x="${n.x + 10}" y="${n.y + 34}">${sub}</text>` +
+        `</g>`
+      );
+    })
+    .join('');
+
+  return `<div class="canvas-wrap"><svg class="canvas" width="${width}" height="${height}" ` +
+    `viewBox="0 0 ${width} ${height}" role="img" aria-label="System composition graph">` +
+    `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" ` +
+    `markerHeight="6" orient="auto-start-reverse">` +
+    `<path d="M 0 0 L 10 5 L 0 10 z" fill="#484f58"/></marker></defs>` +
+    edgeSvg + nodeSvg + `</svg></div>`;
+}
+
+// ------------------------------------------------------------------ tables
+
+function table(columns: string[], rows: Array<Array<string>>, onRow?: (i: number) => string): string {
+  const head = columns.map((c) => `<th>${esc(c)}</th>`).join('');
+  const body = rows
+    .map((cells, i) => {
+      const attrs = onRow ? onRow(i) : '';
+      return `<tr ${attrs}>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+    })
+    .join('');
+  return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// --------------------------------------------------------------- inspector
+
+function showInspector(title: string, html: string): void {
+  inspectorTitle.textContent = title;
+  inspectorBody.innerHTML = html;
+  inspector.hidden = false;
+  inspector.setAttribute('aria-hidden', 'false');
+  inspector.querySelector<HTMLButtonElement>('#inspector-close')?.focus();
+}
+
+function hideInspector(): void {
+  inspector.hidden = true;
+  inspector.setAttribute('aria-hidden', 'true');
+}
+
+/**
+ * Describe the relationships of a selected node in text.
+ *
+ * This is the accessible equivalent of the canvas (report §7.2).
+ */
+function relationshipsFor(id: string): Array<{ type: string; text: string }> {
+  const rels: Array<{ type: string; text: string }> = [];
+
+  if (id === 'host') {
+    rels.push({ type: 'contains', text: 'Explicit system packages' });
+    rels.push({ type: 'contains', text: 'Module composition' });
+    rels.push({ type: 'contains', text: 'Options' });
+    return rels;
+  }
+  if (id.startsWith('group:')) {
+    const group = id.slice('group:'.length);
+    if (group === 'packages') {
+      for (const p of state.packages.slice(0, 12)) {
+        rels.push({ type: 'in-scope', text: `${p.name} (${p.scope})` });
+      }
+    } else if (group === 'modules') {
+      for (const m of state.modules.filter((m) => !m.file.includes('nixpkgs')).slice(0, 12)) {
+        rels.push({ type: 'module', text: m.file });
+      }
+    }
+    return rels;
+  }
+  if (id.startsWith('pkg:')) {
+    const name = id.slice('pkg:'.length);
+    const pkg = state.packages.find((p) => p.name === name);
+    rels.push({ type: 'scope', text: pkg?.scope ?? 'unknown' });
+    rels.push({ type: 'realised', text: pkg?.realised ? 'store path present' : 'not realised' });
+    if (pkg?.version) rels.push({ type: 'version', text: pkg.version });
+  }
+  if (id.startsWith('mod:')) {
+    const key = id.slice('mod:'.length);
+    const node = state.modules.find((m) => m.key === key);
+    if (node) {
+      rels.push({ type: 'file', text: node.file });
+      rels.push({ type: 'status', text: node.disabled ? 'disabled' : 'included' });
+      rels.push({ type: 'imports', text: `${node.imports.length} direct imports` });
+    }
+  }
+  if (id.startsWith('opt:')) {
+    rels.push({ type: 'option', text: id.slice('opt:'.length) });
+  }
+  return rels;
+}
+
+async function inspectSelected(id: string): Promise<void> {
+  const rels = relationshipsFor(id);
+
+  let html = '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">';
+  html += rels
+    .map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`)
+    .join('');
+  html += '</ul></div>';
+
+  if (id.startsWith('opt:')) {
+    const path = id.slice('opt:'.length).split('.');
+    html += '<div class="insp-section"><h3>Evaluating…</h3></div>';
+    showInspector(id, html);
+
+    try {
+      const { option, outcome } = await api.option(path);
+      if (outcome.kind === 'known' && option) {
+        const defs = option.definitions
+          .map(
+            (d) =>
+              `<div class="def-row"><div class="file">${esc(d.file)}</div>` +
+              `<div class="prio">priority ${esc(d.priority)}</div>` +
+              `<div>${esc(truncate(renderValue(d.value), 300))}</div></div>`,
+          )
+          .join('');
+
+        html =
+          '<div class="insp-section"><h3>Effective value</h3>' +
+          `<pre class="code">${esc(renderValue(option.value))}</pre></div>` +
+          '<div class="insp-section"><h3>Type</h3><dl class="kv">' +
+          `<dt>type</dt><dd>${esc(option.type)}</dd>` +
+          `<dt>default</dt><dd>${esc(option.default ? renderValue(option.default) : '(none)')}</dd>` +
+          `<dt>readOnly</dt><dd>${esc(option.readOnly)}</dd>` +
+          '</dl></div>' +
+          '<div class="insp-section"><h3>Definitions</h3>' +
+          (defs || '<p class="dim">No definitions reported.</p>') +
+          '</div>' +
+          '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">' +
+          rels.map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`).join('') +
+          '</ul></div>' +
+          '<div class="insp-section"><h3>Description</h3>' +
+          `<p class="dim">${esc(option.description || '(none)')}</p></div>`;
+        showInspector(id, html);
+      } else {
+        // An outcome that is not 'known' is either an error (with a
+        // message) or an explicit unknown (with a reason). Both must be
+        // shown as-is: an unknown is never rendered as a value.
+        const explanation =
+          outcome.kind === 'error'
+            ? outcome.message
+            : outcome.kind === 'unknown'
+              ? outcome.reason
+              : 'The value could not be determined.';
+        html =
+          '<div class="insp-section"><h3>Outcome</h3>' +
+          `<div class="notice" data-kind="${esc(outcome.kind)}">` +
+          `<strong>${esc(outcome.kind)}</strong> — ${esc(explanation)}</div></div>` +
+          '<div class="insp-section"><h3>Relationships</h3><ul class="rels-list">' +
+          rels.map((r) => `<li><span class="rel-type">${esc(r.type)}</span>${esc(r.text)}</li>`).join('') +
+          '</ul></div>';
+        showInspector(id, html);
+      }
+    } catch (err) {
+      html =
+        '<div class="insp-section"><h3>Outcome</h3>' +
+        `<div class="notice" data-kind="error"><strong>error</strong> — ${esc(
+          err instanceof Error ? err.message : String(err),
+        )}</div></div>`;
+      showInspector(id, html);
+    }
+  } else {
+    showInspector(id, html);
+  }
+}
+
+// ------------------------------------------------------------------ render
+
+function render(): void {
+  let html = '';
+
+  switch (state.view) {
+    case 'machine': {
+      const tree = buildMachineTree();
+      if (state.showGraph) html += renderCanvas(tree);
+
+      const rows: Array<Array<string>> = [];
+      const walk = (node: MachineNode, depth: number): void => {
+        if (!matchesFilter(node.label, node.sub)) return;
+        rows.push([
+          `<span class="dim">${'· '.repeat(depth)}</span><span class="cell-name" data-id="${esc(node.id)}">${esc(node.label)}</span>`,
+          `<span class="mono">${esc(node.sub)}</span>`,
+          `<span class="badge" data-tone="muted">${esc(node.kind)}</span>`,
+        ]);
+        node.children?.forEach((c) => walk(c, depth + 1));
+      };
+      walk(tree, 0);
+
+      if (state.showTable) {
+        html += table(['Name', 'Detail', 'Kind'], rows, () =>
+          state.selected ? `aria-selected="false"` : '',
+        );
+      }
+      countEl.textContent = `${rows.length} nodes`;
+      break;
+    }
+
+    case 'packages': {
+      const filtered = state.packages.filter((p) =>
+        matchesFilter(p.name, p.version, p.scope),
+      );
+      if (state.packageOutcome && (state.packageOutcome as { kind: string }).kind !== 'known') {
+        const o = state.packageOutcome as { kind: string; message?: string; reason?: string };
+        html +=
+          `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
+          `${esc(o.message ?? o.reason ?? 'package inventory unavailable')}</div>`;
+      }
+      if (state.showGraph) {
+        // Packages as a graph: scope -> package.
+        const byScope = new Map<string, PackageRef[]>();
+        for (const p of filtered) {
+          const list = byScope.get(p.scope) ?? [];
+          list.push(p);
+          byScope.set(p.scope, list);
+        }
+        const tree: MachineNode = {
+          id: 'scope-root',
+          label: 'Package scopes',
+          sub: `${byScope.size} scope(s)`,
+          kind: 'host',
+          children: [...byScope.entries()].map(([scope, list]) => ({
+            id: `scope:${scope}`,
+            label: scope,
+            sub: `${list.length} packages`,
+            kind: 'group' as const,
+            children: list.slice(0, 25).map((p) => ({
+              id: `pkg:${p.name}`,
+              label: p.name,
+              sub: p.version ?? '',
+              kind: 'item' as const,
+            })),
+          })),
+        };
+        html += renderCanvas(tree);
+      }
+      if (state.showTable) {
+        const rows = filtered.map((p) => [
+          `<span class="cell-name" data-id="pkg:${esc(p.name)}">${esc(p.name)}</span>`,
+          `<span class="mono">${esc(p.version ?? '—')}</span>`,
+          `<span class="badge">${esc(p.scope)}</span>`,
+          `<span class="badge" data-tone="${p.realised ? 'ok' : 'muted'}">${p.realised ? 'realised' : 'not realised'}</span>`,
+        ]);
+        html += table(['Package', 'Version', 'Scope', 'State'], rows);
+      }
+      countEl.textContent = `${filtered.length} of ${state.packages.length} packages`;
+      break;
+    }
+
+    case 'modules': {
+      const filtered = state.modules.filter((m) =>
+        matchesFilter(m.key, m.file, m.disabled),
+      );
+      if (state.moduleOutcome && (state.moduleOutcome as { kind: string }).kind !== 'known') {
+        const o = state.moduleOutcome as { kind: string; message?: string; reason?: string };
+        html +=
+          `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
+          `${esc(o.message ?? o.reason ?? 'module graph unavailable')}</div>`;
+      }
+      if (state.showGraph) {
+        const owned = filtered.filter((m) => !m.file.includes('nixpkgs'));
+        const tree: MachineNode = {
+          id: 'mod-root',
+          label: 'Module composition',
+          sub: `${filtered.length} modules`,
+          kind: 'host',
+          children: owned.slice(0, 30).map((m) => ({
+            id: `mod:${m.key}`,
+            label: m.file.split('/').pop() ?? m.file,
+            sub: m.disabled ? 'disabled' : 'included',
+            kind: 'item' as const,
+          })),
+        };
+        html += renderCanvas(tree);
+      }
+      if (state.showTable) {
+        const rows = filtered.slice(0, 2000).map((m) => [
+          `<span class="cell-name" data-id="mod:${esc(m.key)}">${esc(m.file.split('/').pop() ?? m.file)}</span>`,
+          `<span class="mono dim">${esc(truncate(m.file, 80))}</span>`,
+          `<span class="badge" data-tone="${m.disabled ? 'warn' : 'ok'}">${m.disabled ? 'disabled' : 'included'}</span>`,
+          `<span class="mono">${m.imports.length}</span>`,
+        ]);
+        html += table(['Module', 'Path', 'Status', 'Imports'], rows);
+      }
+      countEl.textContent = `${filtered.length} of ${state.modules.length} modules`;
+      break;
+    }
+
+    case 'options': {
+      const options = [
+        ['networking.hostName', 'string'],
+        ['time.timeZone', 'string'],
+        ['environment.systemPackages', 'list of package'],
+        ['services.openssh.enable', 'boolean'],
+        ['services.openssh.ports', 'list of integer'],
+        ['services.openssh.openFirewall', 'boolean'],
+        ['services.nginx.enable', 'boolean'],
+        ['services.nginx.virtualHosts', 'submodule'],
+        ['services.printing.enable', 'boolean'],
+        ['nix.settings.experimental-features', 'list of string'],
+      ];
+      const filtered = options.filter(([p]) => matchesFilter(p));
+      if (state.showTable) {
+        const rows = filtered.map(([p, t]) => [
+          `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`,
+          `<span class="mono dim">${esc(t)}</span>`,
+          `<span class="badge" data-tone="muted">evaluated on open</span>`,
+        ]);
+        html += table(['Option', 'Type', 'State'], rows);
+      }
+      countEl.textContent = `${filtered.length} options`;
+      break;
+    }
+
+    case 'generations': {
+      html += '<p class="dim">Generations are read from the local profiles.</p>';
+      countEl.textContent = '';
+      break;
+    }
+  }
+
+  main.innerHTML = html;
+
+  // Wire up the interactive bits.
+  main.querySelectorAll<SVGElement>('.node').forEach((el) => {
+    const id = el.dataset.id;
+    if (!id) return;
+    el.addEventListener('click', () => select(id));
+    el.addEventListener('keydown', (ev) => {
+      const e = ev as KeyboardEvent;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        select(id);
+      }
+    });
+  });
+  main.querySelectorAll<HTMLElement>('.cell-name').forEach((el) => {
+    const id = el.dataset.id;
+    if (!id) return;
+    el.addEventListener('click', () => select(id));
+    el.tabIndex = 0;
+    el.addEventListener('keydown', (ev) => {
+      const e = ev as KeyboardEvent;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        select(id);
+      }
+    });
+  });
+}
+
+function select(id: string): void {
+  state.selected = id;
+  render();
+  void inspectSelected(id);
+}
+
+// -------------------------------------------------------------------- boot
+
+async function boot(): Promise<void> {
+  setStatus('unknown', 'probing…');
+
+  try {
+    const caps = await api.capabilities();
+    state.capabilities = caps;
+    const c = caps.capabilities;
+    setStatus(
+      c.jsonEval ? 'ok' : 'error',
+      `nix ${c.version}${c.jsonEval ? '' : ' — nix eval --json unavailable'}`,
+    );
+    evidenceNote.textContent =
+      `evaluated · ${c.nixCommand ? 'nix-command' : 'no nix-command'} · ` +
+      `flakes ${c.flakes ? 'on' : 'off'} · IFD ${c.canProhibitIfd ? 'prohibited' : 'not prohibited'}`;
+  } catch (err) {
+    setStatus('error', err instanceof Error ? err.message : String(err));
+    evidenceNote.textContent = 'capability probe failed';
+  }
+
+  try {
+    const [mods, pkgs] = await Promise.all([api.modules(), api.packages()]);
+    state.modules = mods.graph;
+    state.packages = pkgs.packages;
+    state.lastOutcomeKind = mods.outcome.kind;
+    state.moduleOutcome = mods.outcome;
+    state.packageOutcome = pkgs.outcome;
+  } catch (err) {
+    setStatus('error', err instanceof Error ? err.message : String(err));
+  }
+
+  render();
+
+  // Load generations lazily.
+  try {
+    const gens = await api.generations();
+    if (gens.outcome.kind === 'known') {
+      evidenceNote.textContent += ` · ${gens.generations.length} generations`;
+    }
+  } catch {
+    /* generations are optional */
+  }
+}
+
+// -------------------------------------------------------------- listeners
+
+document.querySelectorAll<HTMLButtonElement>('.view-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.view = btn.dataset.view as ViewName;
+    document.querySelectorAll('.view-btn').forEach((b) => {
+      b.classList.toggle('is-active', b === btn);
+      if (b === btn) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    render();
+  });
+});
+
+$('filter').addEventListener('input', (ev) => {
+  state.filter = (ev.target as HTMLInputElement).value;
+  render();
+});
+
+$('show-graph').addEventListener('change', (ev) => {
+  state.showGraph = (ev.target as HTMLInputElement).checked;
+  render();
+});
+
+$('show-table').addEventListener('change', (ev) => {
+  state.showTable = (ev.target as HTMLInputElement).checked;
+  render();
+});
+
+$('inspector-close').addEventListener('click', hideInspector);
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') hideInspector();
+});
+
+void boot();
+
+export { VIEWS };
