@@ -79,8 +79,13 @@ export function formFor(type: string): FormSpec {
     };
   }
 
-  if (t === 'int' || t === 'integer' || t === 'signed integer' ||
-      t === 'unsigned integer' || t === 'unsuffixed integer') {
+  if (
+    t === 'int' ||
+    t === 'integer' ||
+    t === 'signed integer' ||
+    t === 'unsigned integer' ||
+    t === 'unsuffixed integer'
+  ) {
     return { kind: 'number', hint: 'A whole number.', quoted: false };
   }
 
