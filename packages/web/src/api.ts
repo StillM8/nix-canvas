@@ -267,9 +267,19 @@ export const api = {
       reason?: string;
     }>('/api/layout'),
 
-  /** Move a node. This is a purely visual action. */
-  setNodePosition: (nodeId: string, x: number, y: number) =>
-    postJson<{ layout: unknown }>('/api/layout/position', { nodeId, x, y }),
+  /**
+   * Save the layout positions.
+   *
+   * This is a PURELY VISUAL action: it records where the nodes are
+   * drawn. The layout lives outside the evaluated project, so moving a
+   * node cannot change the built system (report §5.1, B-33).
+   */
+  setNodePositions: (positions: Record<string, { x: number; y: number }>) =>
+    postJson<{ layout: unknown }>('/api/layout/positions', { positions }),
+
+  /** Clear the saved positions, so the automatic layout is used again. */
+  clearPositions: () =>
+    postJson<{ layout: unknown }>('/api/layout/positions', { positions: {} }),
 
   /** The fleet view: the machines the flake declares. */
   fleet: () =>

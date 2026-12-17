@@ -15,6 +15,7 @@
  */
 
 import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
+import { CanvasView, type CanvasEdge, type CanvasNode } from './canvas.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -101,6 +102,8 @@ interface State {
     message?: string;
   } | null;
   /** The runtime observation. */
+  /** The layout positions, keyed by node id. */
+  layoutPositions: Record<string, { x: number; y: number }> | null;
   editableOptions: Array<{
     path: string[];
     type: string;
@@ -287,6 +290,7 @@ const state: State = {
   fleetInfo: null,
   externalInfo: null,
   editableOptions: null,
+  layoutPositions: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -455,6 +459,18 @@ function buildMachineTree(): MachineNode {
  * report asks for layouts to be computed off the UI thread and for visible
  * counts so virtualisation never appears as missing resources.
  */
+/**
+ * Lay the tree out.
+ *
+ * The layout is a COLUMN PER DEPTH, and each column WRAPS: a column with
+ * many children is split into several sub-columns rather than one very
+ * tall one. Without that, a host with a hundred packages is a single
+ * column a hundred nodes high, and the whole graph has to be zoomed out
+ * to the point where nothing can be read.
+ *
+ * A wrapped column still reads left to right, and the edges make the
+ * grouping clear, so the shape of the tree is still readable.
+ */
 function layoutTree(root: MachineNode): {
   nodes: Array<MachineNode & { x: number; y: number }>;
   edges: Array<{ from: string; to: string }>;
@@ -465,9 +481,11 @@ function layoutTree(root: MachineNode): {
   const edges: Array<{ from: string; to: string }> = [];
   const NODE_W = 210;
   const NODE_H = 46;
-  const GAP_X = 90;
-  const GAP_Y = 14;
+  const GAP_X = 44;
+  const GAP_Y = 12;
   const PAD = 20;
+  /** How many nodes fit in one column before it wraps. */
+  const PER_COLUMN = 12;
 
   let maxDepth = 0;
   const walkDepth = (node: MachineNode, depth: number): void => {
@@ -486,103 +504,228 @@ function layoutTree(root: MachineNode): {
   };
   collect(root, 0);
 
-  // Each column is laid out top-aligned, and a node is centred against the
-  // vertical span of its children. This keeps the root on the left and the
-  // leaves on the right without any column drifting off-canvas.
-  const colY: number[][] = columns.map((col) =>
-    col.map((_, i) => PAD + i * (NODE_H + GAP_Y)),
+  // A column that is too tall is split into several sub-columns, side by
+  // side. The first sub-column keeps the earliest nodes, so the order
+  // still reads left to right.
+  const subColumns: MachineNode[][][] = columns.map((col) => {
+    if (col.length <= PER_COLUMN) return [col];
+    const out: MachineNode[][] = [];
+    for (let i = 0; i < col.length; i += PER_COLUMN) {
+      out.push(col.slice(i, i + PER_COLUMN));
+    }
+    return out;
+  });
+
+  // Each sub-column is a vertical stack.
+  const stackY: number[][][] = subColumns.map((subs) =>
+    subs.map((sub) => sub.map((_, i) => PAD + i * (NODE_H + GAP_Y))),
   );
 
-  // Resolve positions bottom-up so a parent can be centred on its children.
-  for (let d = columns.length - 1; d >= 0; d -= 1) {
-    const col = columns[d] ?? [];
-    const ys = colY[d] ?? [];
-    col.forEach((node, i) => {
-      const kids = node.children ?? [];
-      if (kids.length > 0) {
-        const childYs = kids
-          .map((c) => {
-            const cd = columns.findIndex((cc) => cc.includes(c));
-            const ci = (columns[cd] ?? []).indexOf(c);
-            return cd >= 0 && ci >= 0 ? (colY[cd]?.[ci] ?? 0) : 0;
-          })
-          .filter((y) => y > 0);
-        if (childYs.length > 0) {
-          const min = Math.min(...childYs);
-          const max = Math.max(...childYs);
-          ys[i] = (min + max) / 2;
-        }
-      }
+  // The x of every node: its depth, plus the offset of its sub-column.
+  const xOf = new Map<string, number>();
+  const depthOf = new Map<string, number>();
+  const collectDepth = (node: MachineNode, depth: number): void => {
+    depthOf.set(node.id, depth);
+    node.children?.forEach((c) => collectDepth(c, depth + 1));
+  };
+  collectDepth(root, 0);
+
+  // The sub-column index of every node.
+  const subIndex = new Map<string, number>();
+  subColumns.forEach((subs, d) => {
+    subs.forEach((sub, si) => {
+      for (const node of sub) subIndex.set(node.id, si);
     });
+  });
+
+  // How many sub-columns each depth has, so a later depth starts after
+  // the widest one.
+  const subsPerDepth = subColumns.map((subs) => subs.length);
+  const depthOffset: number[] = [];
+  let running = 0;
+  for (let d = 0; d < subsPerDepth.length; d += 1) {
+    depthOffset.push(running);
+    running += (subsPerDepth[d] ?? 1) * (NODE_W + GAP_X);
   }
 
-  for (let d = 0; d < columns.length; d += 1) {
-    const col = columns[d] ?? [];
-    const ys = colY[d] ?? [];
-    col.forEach((node, i) => {
-      const x = PAD + d * (NODE_W + GAP_X);
-      const y = ys[i] ?? PAD + i * (NODE_H + GAP_Y);
-      nodes.push({ ...node, x, y });
-      node.children?.forEach((child) => {
-        edges.push({ from: node.id, to: child.id });
+  // The position of every node, before the parents are centred on their
+  // children.
+  const pos = new Map<string, { x: number; y: number }>();
+
+  // The nodes are placed depth by depth, deepest first, so a parent can
+  // be centred against its children.
+  for (let d = maxDepth; d >= 0; d -= 1) {
+    const subs = subColumns[d] ?? [];
+    subs.forEach((sub, si) => {
+      const ys = stackY[d]?.[si] ?? [];
+      sub.forEach((node, i) => {
+        const kids = node.children ?? [];
+        const childPositions = kids
+          .map((c) => pos.get(c.id))
+          .filter((p): p is { x: number; y: number } => p !== undefined);
+
+        let x = PAD + depthOffset[d]! + si * (NODE_W + GAP_X);
+        let y = ys[i] ?? PAD + i * (NODE_H + GAP_Y);
+
+        if (childPositions.length > 0) {
+          // The parent is centred against the span of its children.
+          const min = Math.min(...childPositions.map((p) => p.y));
+          const max = Math.max(...childPositions.map((p) => p.y));
+          y = (min + max) / 2;
+          // And it sits just to the left of them.
+          x = Math.min(...childPositions.map((p) => p.x)) - NODE_W - GAP_X;
+        }
+
+        pos.set(node.id, { x, y });
+        node.children?.forEach((child) => {
+          edges.push({ from: node.id, to: child.id });
+        });
       });
     });
   }
 
+  for (const node of collectNodes(root)) {
+    const p = pos.get(node.id);
+    if (!p) continue;
+    nodes.push({ ...node, x: p.x, y: p.y });
+  }
+
+  let maxX = 0;
   let maxY = 0;
-  for (const ys of colY) for (const y of ys) maxY = Math.max(maxY, y);
+  for (const n of nodes) {
+    maxX = Math.max(maxX, n.x + NODE_W);
+    maxY = Math.max(maxY, n.y + NODE_H);
+  }
 
-  const width = PAD * 2 + (maxDepth + 1) * NODE_W + maxDepth * GAP_X;
-  const height = PAD * 2 + maxY + NODE_H;
-  return { nodes, edges, width, height };
+  return {
+    nodes,
+    edges,
+    width: PAD * 2 + maxX,
+    height: PAD * 2 + maxY,
+  };
 }
 
-function renderCanvas(tree: MachineNode): string {
-  const { nodes, edges, width, height } = layoutTree(tree);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-
-  const edgeSvg = edges
-    .map((e) => {
-      const from = byId.get(e.from);
-      const to = byId.get(e.to);
-      if (!from || !to) return '';
-      const x1 = from.x + 210;
-      const y1 = from.y + 23;
-      const x2 = to.x;
-      const y2 = to.y + 23;
-      const mid = (x1 + x2) / 2;
-      const path = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
-      const kind = to.kind === 'item' ? 'import' : 'unknown';
-      return `<path class="edge" data-kind="${kind}" d="${path}" marker-end="url(#arrow)" />`;
-    })
-    .join('');
-
-  const nodeSvg = nodes
-    .map((n) => {
-      const selected = state.selected === n.id ? ' data-kind="selected"' : '';
-      const sub = esc(truncate(n.sub, 34));
-      return (
-        `<g class="node"${selected} data-id="${esc(n.id)}" tabindex="0" role="button" ` +
-        `aria-label="${esc(n.label)}, ${esc(n.sub)}">` +
-        `<rect x="${n.x}" y="${n.y}" width="210" height="46" />` +
-        `<text x="${n.x + 10}" y="${n.y + 19}">${esc(truncate(n.label, 30))}</text>` +
-        `<text class="sub" x="${n.x + 10}" y="${n.y + 34}">${sub}</text>` +
-        `</g>`
-      );
-    })
-    .join('');
-
-  return (
-    `<div class="canvas-wrap"><svg class="canvas" width="${width}" height="${height}" ` +
-    `viewBox="0 0 ${width} ${height}" role="img" aria-label="System composition graph">` +
-    `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" ` +
-    `markerHeight="6" orient="auto-start-reverse">` +
-    `<path d="M 0 0 L 10 5 L 0 10 z" fill="#484f58"/></marker></defs>` +
-    edgeSvg +
-    nodeSvg +
-    `</svg></div>`
-  );
+/** Every node of the tree, in tree order. */
+function collectNodes(root: MachineNode): MachineNode[] {
+  const out: MachineNode[] = [];
+  const walk = (node: MachineNode): void => {
+    out.push(node);
+    node.children?.forEach(walk);
+  };
+  walk(root);
+  return out;
 }
+
+/**
+ * Mount the interactive canvas.
+ *
+ * The graph is drawn into a container, and the CanvasView owns the
+ * interaction: pan, zoom, drag, a minimap and fit-to-view.
+ *
+ * The positions come from the LAYOUT state, which lives outside the
+ * evaluated project — so moving a node is a purely visual action and
+ * cannot change what the system builds (report §5.1, B-33).
+ */
+/**
+ * Mount every canvas the last render asked for.
+ *
+ * The tree is rebuilt from the current state, so the graph is always the
+ * one the view is showing.
+ */
+function mountPendingCanvases(): void {
+  if (pendingCanvasMounts.length === 0) return;
+  const pending = pendingCanvasMounts.splice(0, pendingCanvasMounts.length);
+
+  for (const { id, tree } of pending) {
+    const container = document.getElementById(id);
+    if (!container) continue;
+    mountCanvas(tree, id);
+  }
+}
+
+function mountCanvas(tree: MachineNode, containerId: string): void {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  // The nodes, in world coordinates.
+  const laid = layoutTree(tree);
+  const positions = state.layoutPositions ?? {};
+
+  const nodes: CanvasNode[] = laid.nodes.map((n) => {
+    const saved = positions[n.id];
+    return {
+      id: n.id,
+      label: n.label,
+      sub: n.sub,
+      kind: n.kind,
+      x: saved?.x ?? n.x,
+      y: saved?.y ?? n.y,
+      width: 210,
+      height: 46,
+    };
+  });
+
+  const edges: CanvasEdge[] = laid.edges.map((e) => {
+    const to = nodes.find((n) => n.id === e.to);
+    return {
+      from: e.from,
+      to: e.to,
+      kind: to?.kind === 'item' ? 'import' : 'unknown',
+    };
+  });
+
+  container.textContent = '';
+
+  const view = new CanvasView({
+    container,
+    nodes,
+    edges,
+    selected: state.selected,
+    onSelect: (id) => select(id),
+    onReset: () => {
+      // The automatic layout again, and the saved positions cleared.
+      state.layoutPositions = null;
+      void api
+        .clearPositions()
+        .catch(() => {
+          /* the layout is a convenience, not a requirement */
+        });
+      render();
+    },
+    onMoveEnd: (moved) => {
+      // The layout is saved OUTSIDE the project, so this cannot affect
+      // the build. The save is best-effort: a failure must not break
+      // the interaction.
+      state.layoutPositions = moved;
+      void api.setNodePositions(moved).catch(() => {
+        /* the layout is a convenience, not a requirement */
+      });
+    },
+  });
+
+  canvasViews.set(containerId, view);
+}
+
+/** The mounted canvases, so they can be updated after a redraw. */
+const canvasViews = new Map<string, CanvasView>();
+
+/**
+ * A placeholder for the interactive canvas.
+ *
+ * The canvas is mounted AFTER the HTML is in the document, because it
+ * measures its container to size itself. The tree is passed in, so each
+ * view mounts the graph it just built.
+ */
+function canvasSlot(tree: MachineNode): string {
+  const id = `canvas-${canvasSlotCounter++}`;
+  pendingCanvasMounts.push({ id, tree });
+  return `<div class="canvas-wrap" id="${id}"></div>`;
+}
+
+let canvasSlotCounter = 0;
+
+/** The canvases to mount on the next render. */
+const pendingCanvasMounts: Array<{ id: string; tree: MachineNode }> = [];
 
 // ------------------------------------------------------------------ tables
 
@@ -773,7 +916,7 @@ function render(): void {
   switch (state.view) {
     case 'machine': {
       const tree = buildMachineTree();
-      if (state.showGraph) html += renderCanvas(tree);
+      if (state.showGraph) html += canvasSlot(tree);
 
       const rows: Array<Array<string>> = [];
       const walk = (node: MachineNode, depth: number): void => {
@@ -837,7 +980,7 @@ function render(): void {
               })),
             })),
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -939,7 +1082,7 @@ function render(): void {
             })),
           })),
         };
-        html += renderCanvas(tree);
+        html += canvasSlot(tree);
       }
       if (state.showTable) {
         const rows = filtered.map((p) => [
@@ -985,7 +1128,7 @@ function render(): void {
             kind: 'item' as const,
           })),
         };
-        html += renderCanvas(tree);
+        html += canvasSlot(tree);
       }
       if (state.showTable) {
         const rows = filtered
@@ -1100,7 +1243,7 @@ function render(): void {
             },
           ],
         };
-        html += renderCanvas(tree);
+        html += canvasSlot(tree);
       }
 
       const filteredObjects = objects.filter((o) => matchesFilter(o.path));
@@ -1168,7 +1311,7 @@ function render(): void {
               },
             ],
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -1214,7 +1357,7 @@ function render(): void {
               kind: 'item' as const,
             })),
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -1283,7 +1426,7 @@ function render(): void {
               },
             ],
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -1365,7 +1508,7 @@ function render(): void {
               kind: 'item' as const,
             })),
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -1428,7 +1571,7 @@ function render(): void {
               kind: 'item' as const,
             })),
           };
-          html += renderCanvas(tree);
+          html += canvasSlot(tree);
         }
 
         if (state.showTable) {
@@ -1553,6 +1696,10 @@ function render(): void {
   }
 
   main.innerHTML = html;
+
+  // The interactive canvases are mounted AFTER the HTML is in the
+  // document, because they measure their container to size themselves.
+  mountPendingCanvases();
 
   // Wire up the interactive bits.
   main.querySelectorAll<SVGElement>('.node').forEach((el) => {

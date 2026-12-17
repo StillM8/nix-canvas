@@ -55,6 +55,7 @@ import {
   layoutIsOutsideProject,
   readLayout,
   setNodePosition,
+  writeLayout,
   type LayoutState,
 } from './layout.ts';
 import { serveStatic, defaultWebRoot } from './static.ts';
@@ -838,6 +839,42 @@ export async function startServer(
         storable: check.ok,
         reason: check.ok ? undefined : check.reason,
       });
+      return;
+    }
+
+    if (path === '/api/layout/positions' && req.method === 'POST') {
+      // The whole set of positions at once. A drag fires one request at
+      // the END of the drag, not one per mouse move.
+      const body = (await readJsonBody(req)) as {
+        positions?: Record<string, { x: number; y: number }>;
+      } | null;
+
+      const positions = body?.positions;
+      if (!positions || typeof positions !== 'object') {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'Expected {"positions": {"node-id": {"x": 0, "y": 0}}}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const layout = readLayout({ root });
+      layout.positions = positions as typeof layout.positions;
+      const written = writeLayout({ root }, layout);
+      if (!written.ok) {
+        sendJson(res, 500, {
+          kind: 'error',
+          category: 'internal',
+          message: written.reason,
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      sendJson(res, 200, { layout });
       return;
     }
 

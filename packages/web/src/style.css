@@ -233,15 +233,108 @@ main {
     radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 /
       24px 24px,
     var(--bg-inset);
-  /* The canvas is taller than the viewport on purpose: it scrolls, so a
-     large graph never gets cropped into looking smaller than it is. */
-  height: min(560px, 62vh);
-  min-height: 320px;
-  overflow: auto;
+  /* The canvas is the main event, so it gets the room. It is a viewport
+     now — it pans and zooms — so it does not need to be as tall as the
+     graph, but it should be big enough to work in. */
+  height: min(720px, 76vh);
+  min-height: 420px;
+  /* The canvas is a VIEWPORT now: it pans and zooms under the pointer,
+     so it must not scroll the page. */
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-wrap.dragging {
+  cursor: grabbing;
+}
+.canvas-wrap.dragging-node {
+  cursor: grabbing;
 }
 
 svg.canvas {
   display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The controls, in the corner. */
+.canvas-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
+}
+.canvas-controls button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.canvas-controls button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.canvas-controls .zoom-label {
+  min-width: 44px;
+  padding: 0 2px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-align: center;
+  user-select: none;
+}
+
+/* The minimap, in the corner. */
+.canvas-minimap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  width: 168px;
+  height: 110px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-inset) 88%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
+  overflow: hidden;
+  cursor: pointer;
+}
+svg.minimap {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.minimap-node {
+  fill: var(--border-strong);
+  stroke: none;
+}
+.minimap-node[data-kind='host'] {
+  fill: var(--accent);
+}
+.minimap-node[data-kind='group'] {
+  fill: var(--text-faint);
+}
+.minimap-view {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1;
 }
 
 .node rect {
@@ -264,7 +357,17 @@ svg.canvas {
   font-size: 10px;
 }
 .node {
-  cursor: pointer;
+  cursor: grab;
+}
+.node:active {
+  cursor: grabbing;
+}
+.node:hover rect {
+  stroke: var(--text-faint);
+}
+.node[data-selected='true'] rect {
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 .node:focus {
   outline: none;
@@ -272,6 +375,15 @@ svg.canvas {
 .node:focus rect {
   stroke: var(--accent);
   stroke-width: 2;
+}
+/* The grab dots, so a node reads as draggable. */
+.node .grip {
+  fill: var(--border-strong);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.node:hover .grip {
+  opacity: 1;
 }
 
 .edge {

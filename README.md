@@ -122,6 +122,13 @@ node packages/server/src/main.ts --root "$PWD/fixtures" --port 8477
 # → http://127.0.0.1:8477
 ```
 
+The canvas is an interactive graph, not a picture of one — the way n8n's editor canvas
+and Railway's service map are. You can pan it, zoom it, **drag the nodes around**, and
+there is a minimap and a fit-to-view button in the corner. A node you move stays where
+you put it, because the layout is saved in your XDG state directory — outside the
+evaluated project, so rearranging the graph cannot change what the system builds
+(report §5.1, B-33).
+
 Thirteen views — **Machine**, **Fleet**, **Packages**, **Modules**, **Options**, **Store**,
 **Network**, **Storage**, **Security**, **Build**, **Runtime**, **Generations**, **Change**
 — each with a canvas *and* a table, because the report requires "a table/tree alternative
