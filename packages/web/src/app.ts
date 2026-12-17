@@ -685,11 +685,9 @@ function mountCanvas(tree: MachineNode, containerId: string): void {
     onReset: () => {
       // The automatic layout again, and the saved positions cleared.
       state.layoutPositions = null;
-      void api
-        .clearPositions()
-        .catch(() => {
-          /* the layout is a convenience, not a requirement */
-        });
+      void api.clearPositions().catch(() => {
+        /* the layout is a convenience, not a requirement */
+      });
       render();
     },
     onMoveEnd: (moved) => {
