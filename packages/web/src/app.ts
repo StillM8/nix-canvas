@@ -860,6 +860,15 @@ function mountCanvas(
 
   container.textContent = '';
 
+  // The canvas is as tall as its content needs, up to a limit. A graph of
+  // three nodes does not need six hundred pixels of empty space.
+  const NODE_H = 46;
+  const contentHeight = Math.min(
+    760,
+    Math.max(260, ...laid.nodes.map((n) => n.y + NODE_H)) + 80,
+  );
+  container.style.setProperty('--canvas-height', `${contentHeight}px`);
+
   const view = new CanvasView({
     container,
     nodes,

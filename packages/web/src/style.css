@@ -496,11 +496,13 @@ main {
     radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 /
       24px 24px,
     var(--bg-inset);
-  /* The canvas is the main event, so it gets the room. It is a viewport
-     now — it pans and zooms — so it does not need to be as tall as the
-     graph, but it should be big enough to work in. */
-  height: min(720px, 76vh);
-  min-height: 420px;
+  /* The canvas is a VIEWPORT: it pans and zooms, and it never scrolls.
+     So it does not need to be as tall as the graph — and a graph of
+     three nodes does not need six hundred pixels. The height is set from
+     the content, so a small graph gets a small canvas and a big one
+     gets the room. */
+  height: var(--canvas-height, min(720px, 76vh));
+  min-height: 260px;
   /* The canvas is a VIEWPORT now: it pans and zooms under the pointer,
      so it must not scroll the page. */
   overflow: hidden;
