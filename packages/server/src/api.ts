@@ -36,6 +36,8 @@ import {
   readToplevelGraph,
   readNetworkView,
   buildAndDiff,
+  completePath,
+  readCommandResult,
   listEditableOptions,
   readExternalScope,
   readFleetView,
@@ -445,6 +447,86 @@ export async function startServer(
         generations: outcome.kind === 'known' ? outcome.value : [],
         outcome,
       });
+      return;
+    }
+
+    // --- the command bar ---------------------------------------------------
+    // One option, by path. The path is a JSON array of SEGMENTS, because
+    // a segment may contain a dot (report B-36).
+    if (path.startsWith('/api/command/')) {
+      const raw = decodeURIComponent(path.slice('/api/command/'.length));
+      let segments: string[];
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every((s) => typeof s === 'string')
+        ) {
+          throw new Error('expected a JSON array of strings');
+        }
+        segments = parsed as string[];
+      } catch {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message:
+            'The option path must be a JSON array of segments, e.g. ' +
+            '["networking","hostName"].',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const outcome = await cached(`command:${JSON.stringify(segments)}`, () =>
+        readCommandResult(
+          {
+            cwd: root,
+            attribute: attribute ?? 'nixosConfigurations.host',
+            timeoutMs: opts.timeoutMs,
+          },
+          segments,
+        ),
+      );
+      sendJson(res, 200, { outcome });
+      return;
+    }
+
+    // --- the completions ---------------------------------------------------
+    if (path.startsWith('/api/complete/')) {
+      const raw = decodeURIComponent(path.slice('/api/complete/'.length));
+      let segments: string[];
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every((s) => typeof s === 'string')
+        ) {
+          throw new Error('expected a JSON array of strings');
+        }
+        segments = parsed as string[];
+      } catch {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message: 'The path must be a JSON array of segments.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+
+      const outcome = await cached(`complete:${JSON.stringify(segments)}`, () =>
+        completePath(
+          {
+            cwd: root,
+            attribute: attribute ?? 'nixosConfigurations.host',
+            timeoutMs: opts.timeoutMs,
+          },
+          segments,
+        ),
+      );
+      sendJson(res, 200, { outcome });
       return;
     }
 

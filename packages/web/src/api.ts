@@ -252,6 +252,31 @@ export const api = {
       }>;
     }>('/api/options-editable'),
 
+  /**
+   * One option, by path.
+   *
+   * The path is an array of SEGMENTS, because a segment may contain a
+   * dot (report B-36).
+   */
+  command: (segments: string[]) =>
+    getJson<{
+      outcome: Outcome<{
+        path: string[];
+        description: string;
+        type: string;
+        value: string;
+        defaultValue?: string;
+        declarations: string[];
+        definedBy: string[];
+      }>;
+    }>(`/api/command/${encodeURIComponent(JSON.stringify(segments))}`),
+
+  /** What could the next segment be? */
+  complete: (segments: string[]) =>
+    getJson<{
+      outcome: Outcome<{ completions: string[]; from: number }>;
+    }>(`/api/complete/${encodeURIComponent(JSON.stringify(segments))}`),
+
   /** The layout: where nodes are drawn. Purely visual. */
   layout: () =>
     getJson<{

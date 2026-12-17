@@ -17,3 +17,4 @@ export * from './external.ts';
 export * from './profiles.ts';
 export * from './managed.ts';
 export * from './optionlist.ts';
+export * from './command.ts';

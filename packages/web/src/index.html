@@ -40,6 +40,30 @@
       </div>
     </header>
 
+    <!-- The command bar. Type an option path and see its value, its type
+         and the files that declare it. The path is a SEGMENT array, so a
+         segment may contain a dot (report B-36). -->
+    <div class="command-bar" id="command-bar">
+      <label class="command-input">
+        <span class="sr-only">Option path</span>
+        <span class="command-prompt" aria-hidden="true">nix</span>
+        <input
+          id="command-input"
+          type="text"
+          placeholder="networking.hostName"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="command-hint"
+        />
+      </label>
+      <div class="command-result" id="command-result" role="status"></div>
+      <ul class="command-completions" id="command-completions" role="listbox"></ul>
+      <p class="sr-only" id="command-hint">
+        Type an option path. Use Tab to complete a segment, and Enter to
+        look it up.
+      </p>
+    </div>
+
     <div class="toolbar">
       <label class="search">
         <span class="sr-only">Filter</span>

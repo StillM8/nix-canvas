@@ -16,6 +16,7 @@
 
 import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
 import { CanvasView, type CanvasEdge, type CanvasNode } from './canvas.ts';
+import { CommandBar } from './command.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -2208,6 +2209,19 @@ document.querySelectorAll<HTMLButtonElement>('.view-btn').forEach((btn) => {
     render();
   });
 });
+
+// The command bar. It is a path navigator: type an option path and see
+// its value, its type, and the files that declare it.
+const commandInput = document.getElementById('command-input');
+const commandResult = document.getElementById('command-result');
+const commandCompletions = document.getElementById('command-completions');
+if (
+  commandInput instanceof HTMLInputElement &&
+  commandResult &&
+  commandCompletions
+) {
+  new CommandBar(commandInput, commandResult, commandCompletions);
+}
 
 $('filter').addEventListener('input', (ev) => {
   state.filter = (ev.target as HTMLInputElement).value;

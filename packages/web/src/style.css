@@ -223,6 +223,129 @@ main {
   border-left-color: var(--unknown);
 }
 
+/* ---------- the command bar ---------- */
+
+/* The path navigator. It sits above the filter because it is the more
+   precise instrument: the filter narrows a list, the bar names one
+   thing exactly. */
+.command-bar {
+  position: relative;
+  margin-bottom: 10px;
+}
+.command-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.command-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.command-prompt {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  user-select: none;
+}
+.command-input input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  outline: none;
+}
+.command-input input::placeholder {
+  color: var(--text-faint);
+}
+
+/* The answer. It is one line, so it reads as a reply. */
+.command-result {
+  min-height: 18px;
+  padding: 6px 4px 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.command-result[data-kind='unknown'] {
+  color: var(--unknown);
+}
+.command-result[data-kind='error'] {
+  color: var(--danger, #f85149);
+}
+.command-result .cmd-label {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.command-result .cmd-actual {
+  color: var(--text);
+  font-family: var(--mono);
+}
+.command-result .cmd-desc {
+  color: var(--text-dim);
+}
+.command-result .cmd-type {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.command-result .cmd-value {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.command-result .cmd-default {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.command-result .cmd-from {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+/* The completions. */
+.command-completions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  max-width: 460px;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 34%);
+  max-height: 260px;
+  overflow: auto;
+}
+.command-completions li {
+  padding: 4px 9px;
+  border-radius: 5px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+.command-completions li:hover,
+.command-completions li.is-active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 /* ---------- canvas ---------- */
 
 .canvas-wrap {
