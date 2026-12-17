@@ -61,6 +61,25 @@ the host, and no dotfile or system file is touched.
 
 ---
 
+## What the interface looks like
+
+The interface is built around one idea: **the number first, the detail second.**
+
+- The **Machine view** opens with a strip of numbers — how many packages, modules, options,
+  and how many of the options can be written. Each number is a link to the view with the
+  detail. Below it, the graph is a *summary*: a few examples per branch with the real
+  count on each.
+- The **Options view** groups the options by subsystem, biggest group first, and shows
+  each option's **value** — read in the background for the rows on screen. A list of
+  names without values says nothing.
+- The **graph nodes** carry a coloured bar by kind, so a graph with several kinds can
+  be read at a glance. The colour *supplements* the label; it never replaces it.
+- The **canvas** is a viewport: it pans, zooms, and the nodes can be dragged. Its
+  height follows its content, so a small graph gets a small canvas.
+
+Every view has a table as well as a graph, because the report requires "a table/tree
+alternative to every graph" (§7.3).
+
 ## Why is this in my system?
 
 The Store view has a **why** button on every path. It answers the question
