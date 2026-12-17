@@ -61,6 +61,29 @@ the host, and no dotfile or system file is touched.
 
 ---
 
+## Searching
+
+The filter speaks MyNixOS's operator syntax, because a plain substring filter cannot
+answer "the options whose name ENDS WITH this", and people want that constantly.
+
+| Operator | Meaning |
+|---|---|
+| `^host` | the name starts with `host` |
+| `.enable$` | the name ends with `enable` |
+| `=hostName` | the name is exactly `hostName` |
+| `~hnm` | a fuzzy match: the letters in order, with gaps |
+| `!` before any of these | NOT that |
+| a space | AND |
+| `\|` | OR |
+| `"quoted"` | a term that contains spaces |
+
+The prefix and suffix operators apply to the **last segment** of a path, because an
+option is named by its last segment — `^host` matches `networking.hostName`, and not
+"a path that starts with host", which would never match anything.
+
+What the filter is doing is written under it, because a result the user does not
+understand is worse than no result at all.
+
 ## Running it
 
 ```bash

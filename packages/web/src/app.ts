@@ -17,6 +17,7 @@
 import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
 import { CanvasView, type CanvasEdge, type CanvasNode } from './canvas.ts';
 import { CommandBar } from './command.ts';
+import { describeQuery, matchesQuery, parseQuery } from './search.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -354,14 +355,30 @@ function setStatus(
   statusText.textContent = text;
 }
 
+/**
+ * Match a row against the filter.
+ *
+ * The filter speaks MyNixOS's operator syntax: `^` for a prefix, `$`
+ * for a suffix, `=` for exact, `~` for fuzzy, `!` to negate, a space to
+ * AND, and `|` to OR. A plain word still matches a substring, so the
+ * simple case does not change.
+ */
 function matchesFilter(...fields: unknown[]): boolean {
-  const needle = state.filter.trim().toLowerCase();
-  if (needle === '') return true;
-  return fields.some((f) =>
-    String(f ?? '')
-      .toLowerCase()
-      .includes(needle),
-  );
+  const query = parseQuery(state.filter);
+  if (query.empty) return true;
+  return matchesQuery(query, ...fields.map((f) => String(f ?? '')));
+}
+
+/**
+ * A description of what the filter is doing.
+ *
+ * It is shown under the filter, because a result the user does not
+ * understand is worse than no result at all.
+ */
+function filterDescription(): string {
+  const query = parseQuery(state.filter);
+  const what = describeQuery(query);
+  return what === '' ? '' : `matching ${what}`;
 }
 
 // ---------------------------------------------------------------- machine
@@ -1194,8 +1211,15 @@ function render(): void {
             'options are not shown. Use the filter to find one.</p>';
         }
       }
+      // The count must say what is SHOWN, not what exists. A count that
+      // does not change when the filter changes is not a count.
       const editableCount = all.filter((o) => o.editable).length;
-      countEl.textContent = `${editableCount} editable of ${all.length} options`;
+      const shownEditable = filtered.filter((o) => o.editable).length;
+      if (state.filter.trim() === '') {
+        countEl.textContent = `${editableCount} editable of ${all.length} options`;
+      } else {
+        countEl.textContent = `${shownEditable} of ${all.length} options shown`;
+      }
       break;
     }
 
@@ -1695,6 +1719,7 @@ function render(): void {
   }
 
   main.innerHTML = html;
+  updateFilterNote();
 
   // The interactive canvases are mounted AFTER the HTML is in the
   // document, because they measure their container to size themselves.
@@ -2227,6 +2252,12 @@ $('filter').addEventListener('input', (ev) => {
   state.filter = (ev.target as HTMLInputElement).value;
   render();
 });
+
+/** The note under the filter, saying what the filter is doing. */
+function updateFilterNote(): void {
+  const note = document.getElementById('filter-note');
+  if (note) note.textContent = filterDescription();
+}
 
 $('show-graph').addEventListener('change', (ev) => {
   state.showGraph = (ev.target as HTMLInputElement).checked;

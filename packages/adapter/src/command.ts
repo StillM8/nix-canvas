@@ -112,9 +112,7 @@ export function parseOptionPath(input: string): ParsedPath {
  */
 export function formatOptionPath(segments: string[]): string {
   return segments
-    .map((s) =>
-      /^[A-Za-z_][A-Za-z0-9_'-]*$/.test(s) ? s : JSON.stringify(s),
-    )
+    .map((s) => (/^[A-Za-z_][A-Za-z0-9_'-]*$/.test(s) ? s : JSON.stringify(s)))
     .join('.');
 }
 
@@ -262,9 +260,7 @@ export async function completePath(
       for (let i = 0; i < parent.length; i += 1) {
         if (path[i] !== parent[i]) return false;
       }
-      return path[path.length - 1]!
-        .toLowerCase()
-        .startsWith(prefix);
+      return path[path.length - 1]!.toLowerCase().startsWith(prefix);
     })
     .map((option) => option.path[option.path.length - 1]!);
 

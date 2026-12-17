@@ -223,6 +223,14 @@ main {
   border-left-color: var(--unknown);
 }
 
+/* What the filter is doing. It is shown, because a result the user does
+   not understand is worse than no result at all. */
+.filter-note {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
 /* ---------- the command bar ---------- */
 
 /* The path navigator. It sits above the filter because it is the more
