@@ -20,6 +20,7 @@ import { CommandBar } from './command.ts';
 import { describeQuery, matchesQuery, parseQuery } from './search.ts';
 import { buildModuleGraph } from './modulegraph.ts';
 import { renderChains, whyDepends } from './whydepends.ts';
+import { formatFormValue, formFor, parseFormValue } from './forms.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -110,6 +111,13 @@ interface State {
   layoutPositions: Record<string, { x: number; y: number }> | null;
   /** The rendered why-depends answer, when one has been asked for. */
   whyResult: string | null;
+  /**
+   * The declared type of an option, when it is known.
+   *
+   * The editor's FORM follows the type, so it has to be able to look one
+   * up.
+   */
+  editableTypeOf(segments: string[]): string | undefined;
   editableOptions: Array<{
     path: string[];
     type: string;
@@ -270,6 +278,22 @@ interface State {
 }
 
 const state: State = {
+  editableTypeOf(segments: string[]): string | undefined {
+    // The segments are compared one by one, so a segment containing a
+    // dot stays ONE key (report B-36).
+    for (const option of this.editableOptions ?? []) {
+      if (option.path.length !== segments.length) continue;
+      let same = true;
+      for (let i = 0; i < segments.length; i += 1) {
+        if (option.path[i] !== segments[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return option.type;
+    }
+    return undefined;
+  },
   view: 'machine',
   filter: '',
   showGraph: true,
@@ -1869,7 +1893,18 @@ async function promptForEdit(
     return;
   }
 
-  showValueEditor(project.editableFile, optionPath, kind, current);
+  // The path is SEGMENTS, not a dotted string: a segment may contain a
+  // dot (report B-36), and splitting it on dots would turn one key into
+  // two.
+  const segments = optionPath.split('.');
+  showValueEditor(
+    project.editableFile,
+    optionPath,
+    kind,
+    current,
+    state.editableTypeOf(segments),
+    segments,
+  );
 }
 
 /**
@@ -1878,39 +1913,66 @@ async function promptForEdit(
  * The editor is a form, not a prompt: a prompt cannot show the current
  * value, cannot validate, and cannot express a list.
  */
+/**
+ * The declared type for an editor kind.
+ *
+ * Used when the option's own type is not known — the form still has to
+ * be right, and the kind says enough to choose one.
+ */
+function kindToType(kind: EditKind): string {
+  switch (kind) {
+    case 'bool':
+      return 'boolean';
+    case 'int':
+      return 'integer';
+    case 'list-of-int':
+      return 'list of integer';
+    case 'list-of-string':
+      return 'list of string';
+    default:
+      return 'string';
+  }
+}
+
 function showValueEditor(
   file: string,
   optionPath: string,
   kind: EditKind,
   current: unknown,
+  /** The option's declared type, when it is known. */
+  declaredType?: string,
+  /** The option's path, as SEGMENTS. */
+  segments?: string[],
 ): void {
   const currentText = renderEditValue(current as never);
 
+  // The FORM follows the option's declared type, the way MyNixOS's forms
+  // do. The type is what the user needs to see, so it is shown next to
+  // the field.
+  const spec = declaredType ? formFor(declaredType) : formFor(kindToType(kind));
+
   const field =
-    kind === 'bool'
+    spec.kind === 'boolean'
       ? `<select id="edit-value">
            <option value="true"${currentText === 'true' ? ' selected' : ''}>true</option>
            <option value="false"${currentText === 'false' ? ' selected' : ''}>false</option>
          </select>`
-      : kind === 'list-of-int' || kind === 'list-of-string'
-        ? `<input id="edit-value" type="text" value="${esc(
-            listToText(
-              current as never,
-              kind === 'list-of-int' ? 'int' : 'string',
-            ),
-          )}" />`
-        : `<input id="edit-value" type="text" value="${esc(currentText)}" />`;
+      : spec.kind === 'list' || spec.kind === 'set'
+        ? `<textarea id="edit-value" rows="${Math.min(
+            12,
+            Math.max(3, formatFormValue(spec, current).split('\n').length + 1),
+          )}" spellcheck="false">${esc(
+            formatFormValue(spec, current),
+          )}</textarea>`
+        : spec.kind === 'number' || spec.kind === 'port'
+          ? `<input id="edit-value" type="number" value="${esc(
+              formatFormValue(spec, current),
+            )}"${spec.kind === 'port' ? ' min="0" max="65535"' : ''} />`
+          : `<input id="edit-value" type="text" value="${esc(
+              formatFormValue(spec, current),
+            )}" />`;
 
-  const hint =
-    kind === 'list-of-int'
-      ? 'A comma-separated list of whole numbers.'
-      : kind === 'list-of-string'
-        ? 'A comma-separated list of strings.'
-        : kind === 'int'
-          ? 'A whole number.'
-          : kind === 'bool'
-            ? 'true or false.'
-            : 'A string.';
+  const hint = spec.hint;
 
   reviewTitle.textContent = `Edit ${optionPath}`;
   reviewBody.innerHTML = `
@@ -1920,6 +1982,13 @@ function showValueEditor(
     </div>
     <div class="insp-section">
       <h3>New value</h3>
+      ${
+        declaredType
+          ? `<p class="dim"><span class="cmd-type">${esc(
+              declaredType,
+            )}</span></p>`
+          : ''
+      }
       <div class="edit-row">${field}</div>
       <p class="dim">${esc(hint)}</p>
     </div>
@@ -1953,7 +2022,7 @@ function showValueEditor(
       );
       return;
     }
-    void requestEdit(file, optionPath.split('.'), value);
+    void requestEdit(file, segments ?? optionPath.split('.'), value);
   });
 }
 
@@ -1989,6 +2058,46 @@ function listToText(
 }
 
 /** Parse the editor's text into a value, or null when it is invalid. */
+/**
+ * Parse the editor's input into the value the plan carries.
+ *
+ * The form spec decides how the text is read, so a port list is read as
+ * ports and an attribute set as key-value pairs.
+ */
+function parseFormInput(
+  spec: ReturnType<typeof formFor>,
+  text: string,
+): EditValue | null {
+  const parsed = parseFormValue(spec, text);
+  if (!parsed.ok) return null;
+  return toEditValue(parsed.value);
+}
+
+/** Turn a parsed value into the shape the plan carries. */
+function toEditValue(value: unknown): EditValue {
+  if (value === null) return { kind: 'null' };
+  if (typeof value === 'boolean') return { kind: 'bool', value };
+  if (typeof value === 'number') {
+    return Number.isInteger(value)
+      ? { kind: 'int', value }
+      : { kind: 'float', value };
+  }
+  if (typeof value === 'string') return { kind: 'string', value };
+  if (Array.isArray(value)) {
+    return { kind: 'list', value: value.map(toEditValue) };
+  }
+  if (typeof value === 'object') {
+    const entries: Record<string, EditValue> = {};
+    for (const [key, item] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      entries[key] = toEditValue(item);
+    }
+    return { kind: 'attrset', value: entries };
+  }
+  return { kind: 'string', value: String(value) };
+}
+
 function parseEditInput(text: string, kind: EditKind): EditValue | null {
   if (kind === 'bool') {
     const t = text.trim().toLowerCase();

@@ -252,6 +252,7 @@ not ready to be relied on to manage a real machine.
 | Edits configuration | ✅ A source-preserving parser, a surgical edit engine, and a digest-bound plan → review → apply cycle. The option list is **derived from the project** — 8800 of its 12936 options are writable, and the other 4136 are listed with the reason |
 | **Source preservation** | ✅ An edit replaces one value span; every other byte survives. A round trip restores the file exactly |
 | **The managed subset** | ✅ Published: literal scalars, literal lists and attribute sets. A submodule, a function, a path and a package are refused **with the reason**, never flattened to their evaluated value |
+| **Type-directed forms** | ✅ The editor's form follows the option's **declared type**: a boolean gets a switch, a port list gets one port per row, and the type is shown next to the field |
 | **Stale edits refused** | ✅ The plan's file hashes are revalidated before anything is written |
 | **Authentication** | ✅ A per-run token on every request, an origin check against cross-origin pages, and owner-only token file permissions |
 | **Fleet** | ⚠️ The fleet is READ from the flake's own outputs — machines, roles and tags. **No deployment to a fleet**: nothing is applied to another machine. |
