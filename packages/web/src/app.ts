@@ -482,12 +482,16 @@ function summaryStrip(): string {
     (o) => o.editable,
   ).length;
 
+  // The options take several seconds to enumerate, so the strip shows
+  // them as they arrive — a number that is not known yet says so,
+  // rather than showing a zero, which would be a lie.
+  const pending = state.editableOptions === null;
   const stats: Array<[string, string, string]> = [
     ['packages', String(packages), 'packages'],
     ['modules', String(modules), 'modules'],
     ['yours', String(owned), 'modules'],
-    ['options', String(options), 'options'],
-    ['writable', String(writable), 'options'],
+    ['options', pending ? '…' : String(options), 'options'],
+    ['writable', pending ? '…' : String(writable), 'options'],
   ];
 
   return (
@@ -1140,6 +1144,12 @@ const VIEWS_WITH_CANVAS = new Set([
 function render(): void {
   let html = '';
 
+  // The count belongs to the view being shown. It is cleared here, so a
+  // view that has nothing to count does not show the PREVIOUS view's
+  // count — which is how the Change view came to claim "467 units
+  // observed", which was the Runtime view's number.
+  countEl.textContent = '';
+
   // The canvas toggle is HIDDEN on a view that has no canvas. A control
   // that does nothing is worse than no control at all.
   const graphToggle = document.getElementById('show-graph');
@@ -1187,6 +1197,7 @@ function render(): void {
       if (!fleet) {
         html += '<p class="dim">Reading the fleet…</p>';
       } else {
+        countEl.textContent = `${fleet.machines.length} machines, ${fleet.roles.length} roles`;
         html += (fleet.limits ?? [])
           .map((l) => `<div class="notice" data-kind="unknown">${esc(l)}</div>`)
           .join('');
@@ -1237,7 +1248,6 @@ function render(): void {
           ]);
           html += table(['Machine', 'Attribute', 'Roles', 'Tags'], rows);
         }
-        countEl.textContent = `${fleet.machines.length} machines, ${fleet.roles.length} roles`;
       }
       break;
     }
@@ -2536,6 +2546,12 @@ reviewApply.addEventListener('click', () => void applyPendingPlan());
 async function boot(): Promise<void> {
   setStatus('unknown', 'probing…');
 
+  // The OPTIONS are loaded alongside everything else, but NOT awaited
+  // with it: enumerating 12,936 options takes several seconds, and
+  // nothing else should wait for it. The views that need them say so
+  // until they arrive.
+  const editablePromise = api.editableOptions();
+
   try {
     const caps = await api.capabilities();
     state.capabilities = caps;
@@ -2565,14 +2581,14 @@ async function boot(): Promise<void> {
     // lists the ones that can be written. Loading them at the END of the
     // boot left the Machine view showing "0 options" for as long as it
     // took to get there.
-    const [mods, pkgs, editable] = await Promise.all([
-      api.modules(),
-      api.packages(),
-      api.editableOptions(),
-    ]);
+    //
+    // But they are NOT awaited with the others: enumerating 12,936
+    // options takes several seconds, and everything else should not wait
+    // for it. So they are loaded alongside, and the views that need them
+    // say so until they arrive.
+    const [mods, pkgs] = await Promise.all([api.modules(), api.packages()]);
     state.modules = mods.graph;
     state.packages = pkgs.packages;
-    state.editableOptions = editable.options as never;
     state.lastOutcomeKind = mods.outcome.kind;
     state.moduleOutcome = mods.outcome;
     state.packageOutcome = pkgs.outcome;
@@ -2639,6 +2655,17 @@ async function boot(): Promise<void> {
   } catch {
     /* the view reports its own absence */
   }
+
+  // The options arrive whenever they arrive. They are slow, and nothing
+  // else should wait for them.
+  void editablePromise
+    .then((editable) => {
+      state.editableOptions = editable.options as never;
+      render();
+    })
+    .catch(() => {
+      /* the view reports its own absence */
+    });
 
   try {
     const history = await api.history();

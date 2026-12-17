@@ -145,10 +145,21 @@ export async function readFleetView(
       machines.push({ attribute, roles: [], tags: [] });
       continue;
     }
-    const value = meta.value as { meta?: string };
+    const value = meta.value as { meta?: string; others?: string[] };
     const parsed = parseFleetMetadata(value.meta ?? '');
-    const roles = parsed.roles;
-    const tags = parsed.tags;
+
+    // A machine may declare SEVERAL metadata entries — one for itself
+    // and one for each of the others in the fleet. The entries are
+    // parsed together, so the roles and tags of all of them are seen.
+    const others = (value.others ?? []).map((text) => parseFleetMetadata(text));
+
+    const roles = [
+      ...new Set([...parsed.roles, ...others.flatMap((o) => o.roles)]),
+    ];
+    const tags = [
+      ...new Set([...parsed.tags, ...others.flatMap((o) => o.tags)]),
+    ];
+
     roles.forEach((r) => allRoles.add(r));
     tags.forEach((t) => allTags.add(t));
     machines.push({
@@ -278,8 +289,16 @@ async function readMachineMeta(
     '  hasEtcDir = builtins.hasAttr "etc" env;',
     '  etc = if hasEtcDir then env.etc else {};',
     '  hasKey = builtins.hasAttr "nixcanvas-fleet" etc;',
+    // Every key that starts with `nixcanvas-fleet` carries metadata, so
+    // a project can declare several machines. The FIRST one is the
+    // machine itself; the others are the rest of the fleet.
+    // Nix has no `builtins.hasPrefix`, so the prefix is compared by
+    // taking the first N characters.
+    '  fleetKeys = builtins.filter (n: builtins.substring 0 14 n == "nixcanvas-fleet") (builtins.attrNames etc);',
     '  meta = if hasKey then (etc."nixcanvas-fleet".text or "") else "";',
-    'in { meta = meta; }',
+    '  others = builtins.filter (n: n != "nixcanvas-fleet") fleetKeys;',
+    '  otherMeta = builtins.map (n: (builtins.getAttr n etc).text or "") others;',
+    'in { meta = meta; others = otherMeta; }',
   ].join(' ');
 
   const result = await run(

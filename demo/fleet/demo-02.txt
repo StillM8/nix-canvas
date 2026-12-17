@@ -1,0 +1,3 @@
+name = "demo-02"
+roles = worker
+tags = production batch
