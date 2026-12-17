@@ -18,6 +18,7 @@ import { api, type ChangePlan, type EditKind, type EditValue } from './api.ts';
 import { CanvasView, type CanvasEdge, type CanvasNode } from './canvas.ts';
 import { CommandBar } from './command.ts';
 import { describeQuery, matchesQuery, parseQuery } from './search.ts';
+import { buildModuleGraph } from './modulegraph.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -489,7 +490,10 @@ function buildMachineTree(): MachineNode {
  * A wrapped column still reads left to right, and the edges make the
  * grouping clear, so the shape of the tree is still readable.
  */
-function layoutTree(root: MachineNode): {
+function layoutTree(
+  root: MachineNode,
+  extraEdges: Array<{ from: string; to: string }> = [],
+): {
   nodes: Array<MachineNode & { x: number; y: number }>;
   edges: Array<{ from: string; to: string }>;
   width: number;
@@ -608,6 +612,15 @@ function layoutTree(root: MachineNode): {
     nodes.push({ ...node, x: p.x, y: p.y });
   }
 
+  // The extra edges are the view's OWN relationships — the imports
+  // between files, for the module graph. An edge whose endpoints are
+  // not on the canvas is dropped, rather than drawn to nowhere.
+  const present = new Set(nodes.map((n) => n.id));
+  for (const edge of extraEdges) {
+    if (!present.has(edge.from) || !present.has(edge.to)) continue;
+    edges.push(edge);
+  }
+
   let maxX = 0;
   let maxY = 0;
   for (const n of nodes) {
@@ -654,19 +667,23 @@ function mountPendingCanvases(): void {
   if (pendingCanvasMounts.length === 0) return;
   const pending = pendingCanvasMounts.splice(0, pendingCanvasMounts.length);
 
-  for (const { id, tree } of pending) {
+  for (const { id, tree, extraEdges } of pending) {
     const container = document.getElementById(id);
     if (!container) continue;
-    mountCanvas(tree, id);
+    mountCanvas(tree, id, extraEdges);
   }
 }
 
-function mountCanvas(tree: MachineNode, containerId: string): void {
+function mountCanvas(
+  tree: MachineNode,
+  containerId: string,
+  extraEdges: Array<{ from: string; to: string }> = [],
+): void {
   const container = document.getElementById(containerId);
   if (!container) return;
 
   // The nodes, in world coordinates.
-  const laid = layoutTree(tree);
+  const laid = layoutTree(tree, extraEdges);
   const positions = state.layoutPositions ?? {};
 
   const nodes: CanvasNode[] = laid.nodes.map((n) => {
@@ -732,16 +749,23 @@ const canvasViews = new Map<string, CanvasView>();
  * measures its container to size itself. The tree is passed in, so each
  * view mounts the graph it just built.
  */
-function canvasSlot(tree: MachineNode): string {
+function canvasSlot(
+  tree: MachineNode,
+  extraEdges: Array<{ from: string; to: string }> = [],
+): string {
   const id = `canvas-${canvasSlotCounter++}`;
-  pendingCanvasMounts.push({ id, tree });
+  pendingCanvasMounts.push({ id, tree, extraEdges });
   return `<div class="canvas-wrap" id="${id}"></div>`;
 }
 
 let canvasSlotCounter = 0;
 
 /** The canvases to mount on the next render. */
-const pendingCanvasMounts: Array<{ id: string; tree: MachineNode }> = [];
+const pendingCanvasMounts: Array<{
+  id: string;
+  tree: MachineNode;
+  extraEdges: Array<{ from: string; to: string }>;
+}> = [];
 
 // ------------------------------------------------------------------ tables
 
@@ -1130,21 +1154,39 @@ function render(): void {
           `<div class="notice" data-kind="${esc(o.kind)}"><strong>${esc(o.kind)}</strong> — ` +
           `${esc(o.message ?? o.reason ?? 'module graph unavailable')}</div>`;
       }
+      // The graph is SIMPLIFIED, the way NixoScope simplifies it: the
+      // same file evaluated under several option sets is one node, and
+      // the anonymous modules are one node with a count. 2,152 modules as
+      // 2,152 boxes is a wall of noise.
+      const graph = buildModuleGraph(filtered as never);
+
+      if (graph.collapsed) {
+        html += `<div class="notice" data-kind="known">${esc(graph.collapsed)}</div>`;
+      }
+
       if (state.showGraph) {
-        const owned = filtered.filter((m) => !m.file.includes('nixpkgs'));
         const tree: MachineNode = {
           id: 'mod-root',
           label: 'Module composition',
-          sub: `${filtered.length} modules`,
+          sub: `${graph.simplified} files`,
           kind: 'host',
-          children: owned.slice(0, 30).map((m) => ({
-            id: `mod:${m.key}`,
-            label: m.file.split('/').pop() ?? m.file,
-            sub: m.disabled ? 'disabled' : 'included',
-            kind: 'item' as const,
+          children: graph.nodes.slice(0, 40).map((n) => ({
+            id: `mod:${n.id}`,
+            label: n.label,
+            sub: n.sub,
+            kind: (n.anonymous ? 'group' : 'item') as 'group' | 'item',
           })),
         };
-        html += canvasSlot(tree);
+        // The IMPORTS between the files, which are the real edges. The
+        // node ids are prefixed the same way as the children, so the
+        // edges land on the right boxes.
+        const shown = new Set(
+          graph.nodes.slice(0, 40).map((n) => `mod:${n.id}`),
+        );
+        const importEdges = graph.edges
+          .filter((e) => shown.has(`mod:${e.from}`) && shown.has(`mod:${e.to}`))
+          .map((e) => ({ from: `mod:${e.from}`, to: `mod:${e.to}` }));
+        html += canvasSlot(tree, importEdges);
       }
       if (state.showTable) {
         const rows = filtered
