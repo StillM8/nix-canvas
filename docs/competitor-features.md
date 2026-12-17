@@ -35,11 +35,11 @@ nix-tree also distinguishes three sizes: **NAR size** (the path), **closure size
 (the path plus its deps) and **added size** (the unique cost of adding it on top
 of everything else).
 
-**We have:** `inspectWhyDepends` at the adapter level, exposed by the API, with no
-UI. A store view that lists objects.
-**TODO:** (a) a why-depends view showing the referrer chain, visually;
-(b) the NAR / closure / added size trio on every package;
-(c) a generation diff with per-path version deltas.
+**We have:** ✅ a why-depends view. The Store view has a **why** button on every
+path, and the answer is a chain drawn root first — the NixOS system at
+the top, the dependency at the bottom. **Still TODO:** (b) the NAR /
+closure / added size trio on every package; (c) a generation diff with
+per-path version deltas.
 
 ---
 
@@ -75,11 +75,13 @@ same-named files from different flake inputs stay distinguishable.
 Its data source is the nixpkgs `.graph` attribute, which costs nothing if
 unused because Nix is lazy.
 
-**We have:** a module graph (2,152 modules) with every module listed, which is
-a lot of noise — the Modules view shows a wall of `.nix` files.
-**TODO:** (a) collapse anonymous/unknown modules with counts;
-(b) label a module with the option that declared it;
-(c) filter the graph by an option prefix, as NixoScope's `--option "flake.modules"` does.
+**We have:** ✅ the simplification. 2,152 modules become 2,149 nodes, the
+anonymous ones collapsed into one node with a count, and the notice says
+what was collapsed. The files shown are the ones that actually import
+something — 1,815 of the imports are a file's own inline modules, so the
+first forty files would have shown forty files with no edges between
+them. **Still TODO:** (b) label a module with the option that declared it;
+(c) filter the graph by an option prefix.
 
 ---
 
@@ -90,12 +92,10 @@ types in nixpkgs. Unsupported types fall back to a raw Nix expression field. The
 **type description is shown next to each input**, and the docs warn that a
 "String" field needs no quotes while a "Nix expression" field does.
 
-**We have:** a published managed subset — scalars, lists, attribute sets — and
-everything else refused with a reason. The types are read from the evaluator, but
-the *editor* does not yet vary its form by type.
-**TODO:** the editor's form follows the option's type: a port list for a port
-option, a boolean switch, a list editor for a list, and a raw-Nix escape hatch
-for anything else. The type description shown inline, as MyNixOS does.
+**We have:** ✅ type-directed forms. The editor's form follows the option's
+DECLARED type: a boolean gets a switch, a port list gets one port per row,
+a string gets a text field, and the type is shown next to the field. A value
+the form cannot read is refused where it was typed, with the reason.
 
 ---
 
@@ -117,8 +117,7 @@ Fuse.js. The operators are:
 | `\|` | OR |
 | `"quoted"` | escape |
 
-**We have:** a plain substring filter.
-**TODO:** the operator syntax. `^networking` for prefix, `=hostName` for exact,
+**We have:** ✅ the operator syntax. `^networking` for prefix, `=hostName` for exact,
 `~host` for fuzzy. It is a small change to a big difference in feel.
 
 ---
@@ -226,25 +225,30 @@ and what a tarball release would contain.
 React Flow's built-ins we do not have: **sub-flows** (grouping), **edge labels**,
 **node toolbars**, **node resizing**, **panels**, and **undo/redo**.
 
-**We have:** pan, zoom, drag, a minimap, fit, reset, and keyboard operation.
-**TODO:** edge labels (what the edge *means*), and undo/redo of the layout.
+**We have:** ✅ pan, zoom, drag, a minimap, fit, reset, keyboard operation, and
+**edge labels** — each edge says what it means. **Still TODO:** undo/redo of
+the layout, sub-flows and node resizing.
 
 ---
 
 ## The order
 
-Ordered by how much it changes the day-to-day use of the tool:
+Ordered by how much it changes the day-to-day use of the tool. **Done** means
+it is built, tested and verified in a browser.
 
-1. **The command bar** — it makes 12,936 options usable.
-2. **Operator search** — it makes the filter feel like a tool.
-3. **The module graph simplification** — it makes the Modules view readable.
-4. **The why-depends view** — it answers the question the Store view cannot.
-5. **Type-directed forms** — it makes the editor feel like the tool it pretends to be.
-6. **Edge labels** — it makes every graph in the app explain itself.
-7. **The gc-root view** — it answers "what can I delete".
-8. **The sizes trio** — NAR, closure, added.
-9. **nixd's refactors** — the safe-edit story, completed.
-10. **The vars tree** — the secrets story.
-11. **The fleet inventory** — the Clan story.
-12. **Release, phases, rollback, target preview** — the deployment story.
-13. **Undo/redo, sub-flows, node resizing** — the canvas polish.
+1. ✅ **The command bar** — it makes 12,936 options usable.
+2. ✅ **Operator search** — it makes the filter feel like a tool.
+3. ✅ **The module graph simplification** — it makes the Modules view readable.
+4. ✅ **The why-depends view** — it answers the question the Store view cannot.
+5. ✅ **Type-directed forms** — it makes the editor feel like the tool it pretends to be.
+6. ✅ **Edge labels** — it makes every graph in the app explain itself.
+7. ⬜ **The gc-root view** — it answers "what can I delete".
+8. ⬜ **The sizes trio** — NAR, closure, added.
+9. ⬜ **nixd's refactors** — the safe-edit story, completed.
+10. ⬜ **The vars tree** — the secrets story.
+11. ⬜ **The fleet inventory** — the Clan story.
+12. ⬜ **Release, phases, rollback, target preview** — the deployment story.
+13. ⬜ **Undo/redo, sub-flows, node resizing** — the canvas polish.
+
+The six that are done are the ones that change how the tool feels every day.
+The rest need either a target machine or a decision about scope.
