@@ -576,6 +576,20 @@ svg.minimap {
   stroke-dasharray: 1 4;
 }
 
+/* The label on an edge: what the edge means. */
+.edge-label {
+  fill: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 9px;
+  paint-order: stroke;
+  stroke: var(--bg-inset);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  text-anchor: middle;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* ---------- table ---------- */
 
 .table-wrap {

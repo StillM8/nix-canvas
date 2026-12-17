@@ -40,6 +40,15 @@ export interface CanvasEdge {
   from: string;
   to: string;
   kind: 'import' | 'unknown';
+  /**
+   * What the edge MEANS.
+   *
+   * An edge without a label is a line the reader has to interpret. The
+   * label says the relationship in words: "imports", "provides", "needs".
+   * It is optional, because a graph with hundreds of edges does not want
+   * hundreds of labels.
+   */
+  label?: string;
 }
 
 export interface CanvasOptions {
@@ -161,6 +170,20 @@ export class CanvasView {
       path.setAttribute('marker-end', 'url(#arrow)');
       path.setAttribute('d', this.#edgePath(from, to));
       edgeLayer.appendChild(path);
+
+      // The label, at the middle of the edge.
+      if (edge.label) {
+        const text = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'text',
+        );
+        text.setAttribute('class', 'edge-label');
+        const mid = this.#edgeMidpoint(from, to);
+        text.setAttribute('x', String(mid.x));
+        text.setAttribute('y', String(mid.y));
+        text.textContent = edge.label;
+        edgeLayer.appendChild(text);
+      }
     }
     this.#world.appendChild(edgeLayer);
 
@@ -229,6 +252,15 @@ export class CanvasView {
 
     this.#applyViewport();
     this.#drawMinimap();
+  }
+
+  /** The middle of an edge, where its label goes. */
+  #edgeMidpoint(from: CanvasNode, to: CanvasNode): { x: number; y: number } {
+    const x1 = from.x + from.width;
+    const y1 = from.y + from.height / 2;
+    const x2 = to.x;
+    const y2 = to.y + to.height / 2;
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
   }
 
   /** The edge between two nodes, as a curve. */

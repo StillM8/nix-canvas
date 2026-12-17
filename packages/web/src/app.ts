@@ -520,15 +520,15 @@ function buildMachineTree(): MachineNode {
  */
 function layoutTree(
   root: MachineNode,
-  extraEdges: Array<{ from: string; to: string }> = [],
+  extraEdges: Array<{ from: string; to: string; label?: string }> = [],
 ): {
   nodes: Array<MachineNode & { x: number; y: number }>;
-  edges: Array<{ from: string; to: string }>;
+  edges: Array<{ from: string; to: string; label?: string }>;
   width: number;
   height: number;
 } {
   const nodes: Array<MachineNode & { x: number; y: number }> = [];
-  const edges: Array<{ from: string; to: string }> = [];
+  const edges: Array<{ from: string; to: string; label?: string }> = [];
   const NODE_W = 210;
   const NODE_H = 46;
   const GAP_X = 44;
@@ -728,12 +728,20 @@ function mountCanvas(
     };
   });
 
+  // Each edge says what it means — but only where the meaning is not
+  // obvious from the shape. The tree's own lines are structure, and
+  // labelling every one of them is noise: a graph with a hundred
+  // "contains" labels says nothing.
   const edges: CanvasEdge[] = laid.edges.map((e) => {
     const to = nodes.find((n) => n.id === e.to);
     return {
       from: e.from,
       to: e.to,
       kind: to?.kind === 'item' ? 'import' : 'unknown',
+      // The label comes from the view's own edges, where it says what the
+      // relationship MEANS. The tree's own lines have none, because a
+      // graph with a hundred "contains" labels says nothing.
+      label: e.label,
     };
   });
 
@@ -779,7 +787,7 @@ const canvasViews = new Map<string, CanvasView>();
  */
 function canvasSlot(
   tree: MachineNode,
-  extraEdges: Array<{ from: string; to: string }> = [],
+  extraEdges: Array<{ from: string; to: string; label?: string }> = [],
 ): string {
   const id = `canvas-${canvasSlotCounter++}`;
   pendingCanvasMounts.push({ id, tree, extraEdges });
@@ -1188,6 +1196,21 @@ function render(): void {
       // 2,152 boxes is a wall of noise.
       const graph = buildModuleGraph(filtered as never);
 
+      // The files shown are the ones that ACTUALLY IMPORT something.
+      //
+      // Most of a module graph is a file's own inline modules, which
+      // belong to that file and are not edges between files. Showing the
+      // first forty files would show forty files with no edges between
+      // them. Showing the files that import something shows the
+      // composition.
+      const importing = graph.nodes.filter((n) =>
+        graph.edges.some((e) => e.from === n.id || e.to === n.id),
+      );
+      const shownNodes = (importing.length > 0 ? importing : graph.nodes).slice(
+        0,
+        40,
+      );
+
       if (graph.collapsed) {
         html += `<div class="notice" data-kind="known">${esc(graph.collapsed)}</div>`;
       }
@@ -1198,22 +1221,31 @@ function render(): void {
           label: 'Module composition',
           sub: `${graph.simplified} files`,
           kind: 'host',
-          children: graph.nodes.slice(0, 40).map((n) => ({
+          children: shownNodes.map((n) => ({
             id: `mod:${n.id}`,
             label: n.label,
             sub: n.sub,
             kind: (n.anonymous ? 'group' : 'item') as 'group' | 'item',
           })),
         };
-        // The IMPORTS between the files, which are the real edges. The
-        // node ids are prefixed the same way as the children, so the
-        // edges land on the right boxes.
-        const shown = new Set(
-          graph.nodes.slice(0, 40).map((n) => `mod:${n.id}`),
-        );
+        // The IMPORTS between the files, which are the real edges.
+        //
+        // The nodes shown are the FIRST FORTY, and most of the imports
+        // are between files far apart in that list — so an edge whose
+        // other end is not on the canvas is not drawn, and the edges that
+        // ARE drawn are the ones between files that are both visible.
+        const shownIds = new Set(shownNodes.map((n) => `mod:${n.id}`));
         const importEdges = graph.edges
-          .filter((e) => shown.has(`mod:${e.from}`) && shown.has(`mod:${e.to}`))
-          .map((e) => ({ from: `mod:${e.from}`, to: `mod:${e.to}` }));
+          .filter(
+            (e) => shownIds.has(`mod:${e.from}`) && shownIds.has(`mod:${e.to}`),
+          )
+          .map((e) => ({
+            from: `mod:${e.from}`,
+            to: `mod:${e.to}`,
+            // The edge says what it means. An edge without a label is a
+            // line the reader has to interpret.
+            label: 'imports',
+          }));
         html += canvasSlot(tree, importEdges);
       }
       if (state.showTable) {

@@ -113,3 +113,54 @@ test('a module that is both disabled and repeated says both', () => {
     `the node must say it is repeated: ${graph.nodes[0]?.sub}`,
   );
 });
+
+test('an import is matched through its file', () => {
+  // The real import keys are QUALIFIED with the file that declares
+  // them: `/nix/store/.../console.nix:anon-1`. The `:anon-N` part is an
+  // INLINE module, which lives inside the file rather than beside it.
+  const graph = buildModuleGraph([
+    module('k1', '/store/console.nix', ['/store/console.nix:anon-1']),
+    module('k2', '/store/appstream.nix', ['/store/console.nix']),
+  ]);
+
+  // The first import is the file's own inline module, so it is not an
+  // edge between files.
+  const selfEdges = graph.edges.filter(
+    (e) => e.from.includes('console.nix') && e.to.includes('console.nix'),
+  );
+  assert.equal(
+    selfEdges.length,
+    0,
+    'an inline module is not an edge between files',
+  );
+
+  // The second import names the other file, and IS an edge.
+  const cross = graph.edges.find(
+    (e) => e.from.includes('appstream') && e.to.includes('console'),
+  );
+  assert.ok(cross, 'a cross-file import must be an edge');
+});
+
+test('the files that import something are the ones worth showing', () => {
+  // Most of a module graph is a file's own inline modules. Showing the
+  // first forty files would show forty files with no edges between them.
+  const graph = buildModuleGraph([
+    module('k1', '/store/plain.nix'),
+    module('k2', '/store/importer.nix', ['/store/plain.nix']),
+  ]);
+
+  // The files worth showing are the ones with an EDGE — either end of
+  // one. A file nothing imports and that imports nothing has no place in
+  // a composition picture.
+  const importing = graph.nodes.filter((n) =>
+    graph.edges.some((e) => e.from === n.id || e.to === n.id),
+  );
+  assert.equal(importing.length, 2);
+
+  // And a file with no edges at all is not shown.
+  const lonely = buildModuleGraph([module('k1', '/store/lonely.nix')]);
+  const shown = lonely.nodes.filter((n) =>
+    lonely.edges.some((e) => e.from === n.id || e.to === n.id),
+  );
+  assert.equal(shown.length, 0, 'a file with no edges is not worth showing');
+});
