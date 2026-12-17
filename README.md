@@ -61,6 +61,25 @@ the host, and no dotfile or system file is touched.
 
 ---
 
+## Why is this in my system?
+
+The Store view has a **why** button on every path. It answers the question
+that a package list cannot:
+
+> Why is this package in my closure?
+
+The answer is a CHAIN, drawn root first — the NixOS system at the top, the
+dependency at the bottom, and everything that stands between them. A real one:
+
+```
+nixos-system-demo-machine.drv → jq-1.8.2.drv → stdenv-linux.drv
+  → diffutils-3.12.drv → gnulib-float-h-tests-port-to-C23-PowerPC-GCC.patch
+```
+
+This is nix-tree's `w` modal, for the web. It reads the reference graph
+with `nix-store --query --graph` — 30,438 edges for one NixOS system — and
+walks it.
+
 ## Searching
 
 The filter speaks MyNixOS's operator syntax, because a plain substring filter cannot

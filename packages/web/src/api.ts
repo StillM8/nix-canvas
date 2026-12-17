@@ -277,6 +277,21 @@ export const api = {
       outcome: Outcome<{ completions: string[]; from: number }>;
     }>(`/api/complete/${encodeURIComponent(JSON.stringify(segments))}`),
 
+  /**
+   * The referrer chains to a path.
+   *
+   * nix-tree's `w`: which paths in the closure reference this one, and
+   * the chain from the root down to it.
+   */
+  referrers: (opts: { root: string; dependency: string; maxChains?: number }) =>
+    postJson<{
+      outcome: Outcome<{
+        chains: Array<{ steps: string[]; length: number }>;
+        edges: number;
+        truncated: boolean;
+      }>;
+    }>('/api/referrers', opts),
+
   /** The layout: where nodes are drawn. Purely visual. */
   layout: () =>
     getJson<{

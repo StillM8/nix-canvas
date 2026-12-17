@@ -19,6 +19,7 @@ import { CanvasView, type CanvasEdge, type CanvasNode } from './canvas.ts';
 import { CommandBar } from './command.ts';
 import { describeQuery, matchesQuery, parseQuery } from './search.ts';
 import { buildModuleGraph } from './modulegraph.ts';
+import { renderChains, whyDepends } from './whydepends.ts';
 
 /** A machine in the fleet view. */
 interface FleetMachine {
@@ -107,6 +108,8 @@ interface State {
   /** The runtime observation. */
   /** The layout positions, keyed by node id. */
   layoutPositions: Record<string, { x: number; y: number }> | null;
+  /** The rendered why-depends answer, when one has been asked for. */
+  whyResult: string | null;
   editableOptions: Array<{
     path: string[];
     type: string;
@@ -294,6 +297,7 @@ const state: State = {
   externalInfo: null,
   editableOptions: null,
   layoutPositions: null,
+  whyResult: null,
 };
 
 const $ = <T extends HTMLElement>(id: string): T =>
@@ -1266,6 +1270,12 @@ function render(): void {
     }
 
     case 'store': {
+      // The WHY panel comes FIRST: it is the answer to the question that
+      // was asked, and it must not be pushed below the canvas.
+      if (state.whyResult) {
+        html += state.whyResult;
+      }
+
       // The store view shows the CURRENT SYSTEM CLOSURE and the WHOLE
       // LOCAL STORE, which are different scopes (report §6.1). The
       // current generation is reported as unknown when the host is not a
@@ -1312,6 +1322,7 @@ function render(): void {
       }
 
       const filteredObjects = objects.filter((o) => matchesFilter(o.path));
+
       if (state.showTable) {
         const rows = filteredObjects
           .slice(0, 2000)
@@ -1320,8 +1331,9 @@ function render(): void {
             `<span class="badge" data-tone="${o.exists ? 'ok' : 'muted'}">${
               o.exists ? 'present' : 'absent'
             }</span>`,
+            `<button class="cell-edit" data-why="${esc(o.path)}">why</button>`,
           ]);
-        html += table(['Store path', 'State'], rows);
+        html += table(['Store path', 'State', ''], rows);
       }
       countEl.textContent = `${filteredObjects.length} of ${objects.length} store objects`;
       break;
@@ -2289,6 +2301,46 @@ if (
 ) {
   new CommandBar(commandInput, commandResult, commandCompletions);
 }
+
+// The "why" button on a store path: nix-tree's `w`.
+document.addEventListener('click', (ev) => {
+  const target = ev.target as HTMLElement;
+  const button = target.closest('[data-why]');
+  if (!(button instanceof HTMLElement)) return;
+  const path = button.getAttribute('data-why');
+  if (!path) return;
+
+  state.whyResult =
+    '<div class="notice" data-kind="unknown">Working out why ' +
+    `${esc(path.split('/').pop() ?? path)} is in the closure…</div>`;
+  render();
+
+  void (async () => {
+    // The root of the graph is the CURRENT SYSTEM CLOSURE, because the
+    // question is "why is this in MY system".
+    const generation = state.storeInfo?.generation;
+    const root =
+      generation?.kind === 'known'
+        ? generation.value
+        : (state.storeInfo?.objects[0]?.path ?? '');
+
+    if (!root) {
+      state.whyResult =
+        '<div class="notice" data-kind="unknown">The current system ' +
+        'closure is not known on this host, so there is nothing to walk ' +
+        'from. The chains would start at an arbitrary root.</div>';
+      render();
+      return;
+    }
+
+    const outcome = await whyDepends(root, path, 10);
+    state.whyResult =
+      'error' in outcome
+        ? `<div class="notice" data-kind="unknown">${esc(outcome.error)}</div>`
+        : renderChains(outcome);
+    render();
+  })();
+});
 
 $('filter').addEventListener('input', (ev) => {
   state.filter = (ev.target as HTMLInputElement).value;

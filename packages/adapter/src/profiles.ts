@@ -24,7 +24,7 @@
 import type { Outcome, PackageRef } from '@nixcanvas/protocol';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { resolveNix, run } from './exec.ts';
+import { resolveLegacyTool, resolveNix, run } from './exec.ts';
 
 export interface ImperativeProfile {
   /** The profile's name, as the profile command knows it. */
@@ -64,33 +64,6 @@ export function errorLine(stderr: string): string {
       .find((l) => l.trim() !== '')
       ?.trim() ?? 'unknown error'
   );
-}
-
-/**
- * Resolve a legacy Nix tool, such as `nix-store`.
- *
- * These live in the Nix profile beside the `nix` binary. When the `nix`
- * path is known, the sibling is found by substitution. When it is the
- * bare name on PATH — as in CI, where NC_NIX_MODE=local — the sibling is
- * looked for on PATH directly, and the legacy profile directory is
- * tried.
- */
-export function resolveLegacyTool(name: string): string {
-  const nix = resolveNix();
-
-  // The `nix` path is known: the sibling is beside it.
-  if (nix.includes('/')) {
-    const sibling = nix.replace(/\/nix$/, `/${name}`);
-    if (existsSync(sibling)) return sibling;
-  }
-
-  // The Nix profile's own bin directory holds the legacy tools.
-  const profile = '/nix/var/nix/profiles/default/bin';
-  const inProfile = resolve(profile, name);
-  if (existsSync(inProfile)) return inProfile;
-
-  // Otherwise, whatever is on PATH.
-  return name;
 }
 
 /**

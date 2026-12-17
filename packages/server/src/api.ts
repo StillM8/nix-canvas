@@ -40,6 +40,7 @@ import {
   readCommandResult,
   listEditableOptions,
   readExternalScope,
+  readReferrerChains,
   readFleetView,
   readGitHistory,
   planDeployment,
@@ -826,6 +827,40 @@ export async function startServer(
           storePath: body.storePath as string,
           timeoutMs: opts.timeoutMs,
         }),
+      );
+      sendJson(res, 200, { outcome });
+      return;
+    }
+
+    // --- the referrer chains -----------------------------------------------
+    // nix-tree's `w`: which paths in the closure reference this one, and
+    // the chain from the root down to it.
+    if (path === '/api/referrers') {
+      const body = (await readJsonBody(req)) as {
+        root?: string;
+        dependency?: string;
+        maxChains?: number;
+      } | null;
+      if (!body?.root || !body.dependency) {
+        sendJson(res, 400, {
+          kind: 'error',
+          category: 'parse-failed',
+          message:
+            'Expected {"root": "/nix/store/...", "dependency": ' +
+            '"/nix/store/..."}.',
+          evidence: 'derived',
+          completeness: 'error',
+        });
+        return;
+      }
+      const outcome = await readReferrerChains(
+        {
+          cwd: root,
+          root: body.root,
+          timeoutMs: opts.timeoutMs,
+          maxChains: body.maxChains ?? 20,
+        },
+        body.dependency,
       );
       sendJson(res, 200, { outcome });
       return;

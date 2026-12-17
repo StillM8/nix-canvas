@@ -231,6 +231,53 @@ main {
   font-size: 10px;
 }
 
+/* ---------- the why-depends chains ---------- */
+
+/* A chain IS a path, so it is drawn as one: the steps side by side,
+   joined by arrows, with the root on the left. */
+.chain {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.chain-depth {
+  min-width: 22px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-align: center;
+}
+.chain-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.chain-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chain-name {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.chain-arrow {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
 /* ---------- the command bar ---------- */
 
 /* The path navigator. It sits above the filter because it is the more
