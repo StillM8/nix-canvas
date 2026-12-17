@@ -112,6 +112,13 @@ interface State {
   /** The rendered why-depends answer, when one has been asked for. */
   whyResult: string | null;
   /**
+   * The values of the options that have been read.
+   *
+   * Reading all 12,936 would be far too slow, so the values are read on
+   * demand and cached. The table shows what it has.
+   */
+  optionValues: Record<string, string>;
+  /**
    * The declared type of an option, when it is known.
    *
    * The editor's FORM follows the type, so it has to be able to look one
@@ -320,6 +327,7 @@ const state: State = {
   fleetInfo: null,
   externalInfo: null,
   editableOptions: null,
+  optionValues: {},
   layoutPositions: null,
   whyResult: null,
 };
@@ -420,103 +428,194 @@ interface MachineNode {
   children?: MachineNode[];
 }
 
-function buildMachineTree(): MachineNode {
-  const pkgCount = state.packages.length;
-  const modCount = state.modules.length;
+/**
+ * Read the values of the options that are visible.
+ *
+ * The reads are concurrent and the results are cached, so the second
+ * render shows the values without reading them again. A read that fails
+ * leaves the value blank — which says "not read", not "not set".
+ */
+async function loadVisibleValues(
+  options: Array<{ path: string[] }>,
+): Promise<void> {
+  const wanted = options
+    .map((o) => o.path.join('.'))
+    .filter((p) => state.optionValues[p] === undefined);
+  if (wanted.length === 0) return;
+
+  // A few at a time, so a hundred concurrent evaluations do not fight
+  // over the store.
+  const BATCH = 6;
+  for (let i = 0; i < wanted.length; i += BATCH) {
+    const batch = wanted.slice(i, i + BATCH);
+    await Promise.all(
+      batch.map(async (path) => {
+        try {
+          const { option, outcome } = await api.option(path.split('.'));
+          if (outcome.kind === 'known' && option) {
+            state.optionValues[path] = renderValue(option.value);
+          }
+        } catch {
+          // A value that could not be read stays blank. It is not shown
+          // as an empty value, because that would be a lie.
+        }
+      }),
+    );
+    render();
+  }
+}
+
+/**
+ * A strip of numbers saying what the configuration contains.
+ *
+ * Each number is a LINK to the view that has the detail, so the summary
+ * is a way in rather than a decoration.
+ */
+function summaryStrip(): string {
+  const packages = state.packages.length;
+  const modules = state.modules.length;
   const owned = state.modules.filter(
     (m) => m.file.includes('-source/') && !m.file.includes('nixpkgs'),
+  ).length;
+  const options = state.editableOptions?.length ?? 0;
+  const writable = (state.editableOptions ?? []).filter(
+    (o) => o.editable,
+  ).length;
+
+  const stats: Array<[string, string, string]> = [
+    ['packages', String(packages), 'packages'],
+    ['modules', String(modules), 'modules'],
+    ['yours', String(owned), 'modules'],
+    ['options', String(options), 'options'],
+    ['writable', String(writable), 'options'],
+  ];
+
+  return (
+    '<div class="summary">' +
+    stats
+      .map(
+        ([label, value, view]) =>
+          `<button class="stat" data-goto="${esc(view)}">` +
+          `<span class="stat-value">${esc(value)}</span>` +
+          `<span class="stat-label">${esc(label)}</span>` +
+          `</button>`,
+      )
+      .join('') +
+    '</div>'
   );
+}
+
+/**
+ * The machine tree.
+ *
+ * The first version was a fixed list: fourteen packages, fourteen modules
+ * and three hard-coded options. It was not derived from anything, so it
+ * showed the same thing whatever the project was.
+ *
+ * This is derived from the project, and it is a SUMMARY rather than
+ * everything: the Machine view answers "what is this configuration?",
+ * and the other views answer the details. So the tree has a few branches
+ * with a COUNT on each, and the table below has the detail.
+ *
+ * A graph that shows everything is a graph nobody can read — the modules
+ * view shows all 2,152, and that is what it is for.
+ */
+function buildMachineTree(): MachineNode {
+  const packages = state.packages;
+  const modules = state.modules;
+
+  // The modules that belong to the project rather than to nixpkgs: those
+  // are the ones the person wrote.
+  const owned = modules.filter(
+    (m) => m.file.includes('-source/') && !m.file.includes('nixpkgs'),
+  );
+  const fromNixpkgs = modules.length - owned.length;
+
+  const options = state.editableOptions ?? [];
+  const writable = options.filter((o) => o.editable).length;
+
+  // The children of a branch: a few examples, so the branch has a shape,
+  // and the count says how many there really are.
+  const examples = (
+    items: Array<{ id: string; label: string; sub: string }>,
+  ): MachineNode[] =>
+    items.slice(0, 4).map((item) => ({
+      id: item.id,
+      label: item.label,
+      sub: item.sub,
+      kind: 'item' as const,
+    }));
+
+  const children: MachineNode[] = [
+    {
+      id: 'group:packages',
+      label: 'System packages',
+      sub: `${packages.length} declared`,
+      kind: 'group',
+      children: examples(
+        packages.map((p) => ({
+          id: `pkg:${p.name}`,
+          label: p.name,
+          sub: p.version ?? p.scope,
+        })),
+      ),
+    },
+    {
+      id: 'group:options',
+      label: 'Options',
+      sub:
+        writable > 0
+          ? `${writable} writable of ${options.length}`
+          : `${options.length} declared`,
+      kind: 'group',
+      children: examples(
+        options.map((o) => ({
+          id: `opt:${o.path.join('.')}`,
+          label:
+            o.path.length > 1 ? o.path.slice(1).join('.') : (o.path[0] ?? ''),
+          sub: o.type,
+        })),
+      ),
+    },
+    {
+      id: 'group:modules',
+      label: 'Modules',
+      sub: `${owned.length} yours · ${fromNixpkgs} from nixpkgs`,
+      kind: 'group',
+      children: examples(
+        owned.map((m) => ({
+          id: `mod:${m.key}`,
+          label: m.file.split('/').pop() ?? m.file,
+          sub: m.disabled ? 'disabled' : 'included',
+        })),
+      ),
+    },
+  ];
 
   return {
     id: 'host',
     label: 'Host',
     sub: 'nixosConfigurations.host',
     kind: 'host',
-    children: [
-      {
-        id: 'group:packages',
-        label: 'Explicit system packages',
-        sub: `${pkgCount} in scope`,
-        kind: 'group',
-        children: state.packages.slice(0, 14).map((p) => ({
-          id: `pkg:${p.name}`,
-          label: p.name,
-          sub: p.version ?? p.scope,
-          kind: 'item' as const,
-        })),
-      },
-      {
-        id: 'group:modules',
-        label: 'Module composition',
-        sub: `${modCount} modules`,
-        kind: 'group',
-        children: owned.slice(0, 14).map((m) => ({
-          id: `mod:${m.key}`,
-          label: m.file.split('/').pop() ?? m.file,
-          sub: m.disabled ? 'disabled' : 'included',
-          kind: 'item' as const,
-        })),
-      },
-      {
-        id: 'group:packages-more',
-        label: `… ${Math.max(0, pkgCount - 14)} more packages`,
-        sub: 'see the table below',
-        kind: 'group',
-      },
-      {
-        id: 'group:options',
-        label: 'Options',
-        sub: 'evaluated on demand',
-        kind: 'group',
-        children: [
-          {
-            id: 'opt:networking.hostName',
-            label: 'networking.hostName',
-            sub: 'string',
-            kind: 'item',
-          },
-          {
-            id: 'opt:environment.systemPackages',
-            label: 'environment.systemPackages',
-            sub: 'list of package',
-            kind: 'item',
-          },
-          {
-            id: 'opt:services.openssh.ports',
-            label: 'services.openssh.ports',
-            sub: 'list of int',
-            kind: 'item',
-          },
-          {
-            id: 'opt:services.nginx.virtualHosts',
-            label: 'services.nginx.virtualHosts',
-            sub: 'submodule',
-            kind: 'item',
-          },
-        ],
-      },
-    ],
+    children,
   };
 }
 
 /**
- * Lay out a tree into columns.
- *
- * The layout is deliberately simple and computed away from the DOM: the
- * report asks for layouts to be computed off the UI thread and for visible
- * counts so virtualisation never appears as missing resources.
- */
-/**
  * Lay the tree out.
  *
- * The layout is a COLUMN PER DEPTH, and each column WRAPS: a column with
- * many children is split into several sub-columns rather than one very
- * tall one. Without that, a host with a hundred packages is a single
- * column a hundred nodes high, and the whole graph has to be zoomed out
- * to the point where nothing can be read.
+ * The shape is: the ROOT in the first column, then each GROUP in a
+ * column of its own, and each group's children in the column after it.
  *
- * A wrapped column still reads left to right, and the edges make the
- * grouping clear, so the shape of the tree is still readable.
+ * The first version put every node in a column per DEPTH, so two groups
+ * at the same depth landed in the same column and sat on top of each
+ * other. And a column with a hundred children was a hundred nodes high,
+ * so the graph had to be zoomed out to 26% to fit and nothing could be
+ * read.
+ *
+ * So a column WRAPS: a group with too many children is split into
+ * several sub-columns, side by side. The order still reads left to
+ * right, and the edges make the grouping clear.
  */
 function layoutTree(
   root: MachineNode,
@@ -531,108 +630,122 @@ function layoutTree(
   const edges: Array<{ from: string; to: string; label?: string }> = [];
   const NODE_W = 210;
   const NODE_H = 46;
-  const GAP_X = 44;
+  const GAP_X = 56;
   const GAP_Y = 12;
-  const PAD = 20;
+  const PAD = 24;
   /** How many nodes fit in one column before it wraps. */
-  const PER_COLUMN = 12;
+  const PER_COLUMN = 10;
 
-  let maxDepth = 0;
-  const walkDepth = (node: MachineNode, depth: number): void => {
-    maxDepth = Math.max(maxDepth, depth);
-    node.children?.forEach((c) => walkDepth(c, depth + 1));
-  };
-  walkDepth(root, 0);
+  // The root is in the first column. Its children are the GROUPS, and
+  // each group gets a column of its own — so the groups read as columns
+  // and never overlap.
+  //
+  // But a tree is not always two levels deep: the module graph is a root
+  // with one flat list of children. When the root's children have no
+  // children of their own, they ARE the groups.
+  const rawChildren = root.children ?? [];
+  const flat = rawChildren.every((c) => (c.children ?? []).length === 0);
+  const groups = flat
+    ? [
+        {
+          id: root.id,
+          label: root.label,
+          sub: root.sub,
+          kind: 'group' as const,
+          children: rawChildren,
+        },
+      ]
+    : rawChildren;
 
-  const columns: MachineNode[][] = Array.from(
-    { length: maxDepth + 1 },
-    () => [],
-  );
-  const collect = (node: MachineNode, depth: number): void => {
-    columns[depth]?.push(node);
-    node.children?.forEach((c) => collect(c, depth + 1));
-  };
-  collect(root, 0);
-
-  // A column that is too tall is split into several sub-columns, side by
-  // side. The first sub-column keeps the earliest nodes, so the order
-  // still reads left to right.
-  const subColumns: MachineNode[][][] = columns.map((col) => {
-    if (col.length <= PER_COLUMN) return [col];
-    const out: MachineNode[][] = [];
-    for (let i = 0; i < col.length; i += PER_COLUMN) {
-      out.push(col.slice(i, i + PER_COLUMN));
+  // Each group's children are split into sub-columns if there are too
+  // many of them.
+  const childrenOf = new Map<string, MachineNode[][]>();
+  for (const group of groups) {
+    const kids = group.children ?? [];
+    const subs: MachineNode[][] = [];
+    for (let i = 0; i < kids.length; i += PER_COLUMN) {
+      subs.push(kids.slice(i, i + PER_COLUMN));
     }
-    return out;
-  });
+    childrenOf.set(group.id, subs.length > 0 ? subs : [[]]);
+  }
 
-  // Each sub-column is a vertical stack.
-  const stackY: number[][][] = subColumns.map((subs) =>
-    subs.map((sub) => sub.map((_, i) => PAD + i * (NODE_H + GAP_Y))),
-  );
+  // The x of each column.
+  //
+  // The root is at PAD. Then each group is a column. Then each group's
+  // sub-columns follow, in the group's own lane.
+  const groupX = new Map<string, number>();
+  const subX = new Map<string, number>();
 
-  // The x of every node: its depth, plus the offset of its sub-column.
-  const xOf = new Map<string, number>();
-  const depthOf = new Map<string, number>();
-  const collectDepth = (node: MachineNode, depth: number): void => {
-    depthOf.set(node.id, depth);
-    node.children?.forEach((c) => collectDepth(c, depth + 1));
-  };
-  collectDepth(root, 0);
+  let column = 0;
+  const columnX = (): number => PAD + column * (NODE_W + GAP_X);
 
-  // The sub-column index of every node.
-  const subIndex = new Map<string, number>();
-  subColumns.forEach((subs, d) => {
-    subs.forEach((sub, si) => {
-      for (const node of sub) subIndex.set(node.id, si);
+  // The root.
+  const rootX = columnX();
+  column += 1;
+
+  // The groups, each in a column of its own, with their sub-columns
+  // after them.
+  //
+  // The group's OWN x and its first child's x must differ: the group is
+  // the heading of its lane, and the children are under it. So each
+  // group takes a column for itself, and then its children take the
+  // columns after.
+  groups.forEach((group) => {
+    groupX.set(group.id, columnX());
+    column += 1;
+    const subs = childrenOf.get(group.id) ?? [[]];
+    subs.forEach((_, si) => {
+      subX.set(`${group.id}:${si}`, columnX());
+      column += 1;
     });
   });
 
-  // How many sub-columns each depth has, so a later depth starts after
-  // the widest one.
-  const subsPerDepth = subColumns.map((subs) => subs.length);
-  const depthOffset: number[] = [];
-  let running = 0;
-  for (let d = 0; d < subsPerDepth.length; d += 1) {
-    depthOffset.push(running);
-    running += (subsPerDepth[d] ?? 1) * (NODE_W + GAP_X);
-  }
+  // The y of each node.
+  const yOf = new Map<string, number>();
 
-  // The position of every node, before the parents are centred on their
-  // children.
-  const pos = new Map<string, { x: number; y: number }>();
+  // The root is centred against the tallest group.
+  const tallestGroup = Math.max(
+    1,
+    ...groups.map((g) => (childrenOf.get(g.id) ?? [[]])[0]?.length ?? 1),
+  );
+  yOf.set(root.id, PAD + ((tallestGroup - 1) * (NODE_H + GAP_Y)) / 2);
 
-  // The nodes are placed depth by depth, deepest first, so a parent can
-  // be centred against its children.
-  for (let d = maxDepth; d >= 0; d -= 1) {
-    const subs = subColumns[d] ?? [];
+  // Each group is centred against its own children.
+  groups.forEach((group) => {
+    const subs = childrenOf.get(group.id) ?? [[]];
+    const tallest = Math.max(1, ...subs.map((s) => s.length));
+    const centre = PAD + ((tallest - 1) * (NODE_H + GAP_Y)) / 2;
+    yOf.set(group.id, centre);
+
     subs.forEach((sub, si) => {
-      const ys = stackY[d]?.[si] ?? [];
-      sub.forEach((node, i) => {
-        const kids = node.children ?? [];
-        const childPositions = kids
-          .map((c) => pos.get(c.id))
-          .filter((p): p is { x: number; y: number } => p !== undefined);
-
-        let x = PAD + depthOffset[d]! + si * (NODE_W + GAP_X);
-        let y = ys[i] ?? PAD + i * (NODE_H + GAP_Y);
-
-        if (childPositions.length > 0) {
-          // The parent is centred against the span of its children.
-          const min = Math.min(...childPositions.map((p) => p.y));
-          const max = Math.max(...childPositions.map((p) => p.y));
-          y = (min + max) / 2;
-          // And it sits just to the left of them.
-          x = Math.min(...childPositions.map((p) => p.x)) - NODE_W - GAP_X;
-        }
-
-        pos.set(node.id, { x, y });
-        node.children?.forEach((child) => {
-          edges.push({ from: node.id, to: child.id });
-        });
+      sub.forEach((child, ci) => {
+        yOf.set(child.id, PAD + ci * (NODE_H + GAP_Y));
+        edges.push({ from: group.id, to: child.id });
       });
     });
+  });
+
+  // The positions.
+  const pos = new Map<string, { x: number; y: number }>();
+  // In the flat case the root IS the group, so it is placed by the group
+  // loop below — placing it here too would put two nodes on top of each
+  // other.
+  if (!flat) {
+    pos.set(root.id, { x: rootX, y: yOf.get(root.id) ?? PAD });
   }
+  groups.forEach((group) => {
+    pos.set(group.id, {
+      x: groupX.get(group.id) ?? PAD,
+      y: yOf.get(group.id) ?? PAD,
+    });
+    const subs = childrenOf.get(group.id) ?? [[]];
+    subs.forEach((sub, si) => {
+      const x = subX.get(`${group.id}:${si}`) ?? PAD;
+      sub.forEach((child) => {
+        pos.set(child.id, { x, y: yOf.get(child.id) ?? PAD });
+      });
+    });
+  });
 
   for (const node of collectNodes(root)) {
     const p = pos.get(node.id);
@@ -809,6 +922,8 @@ function table(
   columns: string[],
   rows: Array<Array<string>>,
   onRow?: (i: number) => string,
+  /** The table is one group of a larger list, so it has no header. */
+  bare = false,
 ): string {
   const head = columns.map((c) => `<th>${esc(c)}</th>`).join('');
   const body = rows
@@ -817,7 +932,11 @@ function table(
       return `<tr ${attrs}>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
     })
     .join('');
-  return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  // A grouped table has no header of its own: the group heading above it
+  // says what the rows are, and repeating the column names under every
+  // group is noise.
+  const thead = bare ? '' : `<thead><tr>${head}</tr></thead>`;
+  return `<div class="table-wrap${bare ? ' is-grouped' : ''}"><table>${thead}<tbody>${body}</tbody></table></div>`;
 }
 
 // --------------------------------------------------------------- inspector
@@ -916,6 +1035,13 @@ async function inspectSelected(id: string): Promise<void> {
     try {
       const { option, outcome } = await api.option(path);
       if (outcome.kind === 'known' && option) {
+        // The value is cached, so the table can show it without reading
+        // it again. The path is the DOTTED form, because that is what the
+        // table keys on.
+        const valueKey = path.join('.');
+        if (state.optionValues[valueKey] === undefined) {
+          state.optionValues[valueKey] = renderValue(option.value);
+        }
         const defs = option.definitions
           .map(
             (d) =>
@@ -986,12 +1112,44 @@ async function inspectSelected(id: string): Promise<void> {
 
 // ------------------------------------------------------------------ render
 
+/**
+ * The views that have a canvas.
+ *
+ * The options view does NOT: it is a table of twelve thousand options,
+ * and a graph of them is a picture nobody can read.
+ */
+const VIEWS_WITH_CANVAS = new Set([
+  'machine',
+  'packages',
+  'modules',
+  'store',
+  'generations',
+  'build',
+  'fleet',
+]);
+
 function render(): void {
   let html = '';
+
+  // The canvas toggle is HIDDEN on a view that has no canvas. A control
+  // that does nothing is worse than no control at all.
+  const graphToggle = document.getElementById('show-graph');
+  if (graphToggle instanceof HTMLElement) {
+    graphToggle
+      .closest('label')
+      ?.toggleAttribute('hidden', !VIEWS_WITH_CANVAS.has(state.view));
+  }
 
   switch (state.view) {
     case 'machine': {
       const tree = buildMachineTree();
+
+      // The SUMMARY: what this configuration actually contains, in one
+      // line of numbers. A person wants to know WHAT IS IN IT before
+      // they want to explore how it is put together — so it goes ABOVE
+      // the canvas, not below it.
+      html += summaryStrip();
+
       if (state.showGraph) html += canvasSlot(tree);
 
       const rows: Array<Array<string>> = [];
@@ -1285,32 +1443,104 @@ function render(): void {
       }
 
       if (state.showTable) {
-        const rows = filtered.slice(0, 500).map((o) => {
-          const p = o.path.join('.');
-          const cell = `<span class="cell-name" data-id="opt:${esc(p)}">${esc(p)}</span>`;
-          const type = `<span class="mono dim">${esc(o.type)}</span>`;
-          if (!o.editable) {
-            return [
-              cell,
-              type,
-              `<span class="dim">${esc(o.reason ?? 'not editable')}</span>`,
-              '<span></span>',
-            ];
-          }
-          return [
-            cell,
-            type,
-            '<span class="badge" data-tone="muted">evaluated on open</span>',
-            `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
-              o.kind ?? 'string',
-            )}">edit</button>`,
-          ];
-        });
-        html += table(['Option', 'Type', 'State', ''], rows);
-        if (filtered.length > rows.length) {
+        // The options are GROUPED BY SUBSYSTEM, because a flat list of
+        // 12,936 names is not something a person can scan. The group is
+        // the first segment of the path — `networking`, `services` — and
+        // the option is shown by its NAME, because the group is already
+        // the heading above it.
+        const groups = new Map<string, typeof filtered>();
+        for (const option of filtered) {
+          const group = option.path[0] ?? 'other';
+          const list = groups.get(group) ?? [];
+          list.push(option);
+          groups.set(group, list);
+        }
+
+        // The groups with the most options come first, so the biggest
+        // part of the configuration is at the top.
+        const ordered = [...groups.entries()].sort(
+          (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
+        );
+
+        let shown = 0;
+        const limit = 500;
+
+        // The values of the options that are ON SCREEN are read in the
+        // background.
+        //
+        // It must be the options the table SHOWS — which are the ones
+        // in the first groups, in group order — and not the first sixty
+        // alphabetically, or the values would be for options nobody can
+        // see.
+        //
+        // Reading all 12,936 would take far too long, but reading the
+        // first few hundred is what makes the table worth looking at:
+        // without a value, a list of option names says nothing.
+        const onScreen = ordered
+          .slice(0, 4)
+          .flatMap(([, options]) => options.slice(0, 40));
+        void loadVisibleValues(onScreen);
+
+        for (const [group, options] of ordered) {
+          if (shown >= limit) break;
+          // The group's own option is not a row: it is the heading. A
+          // group named `services` must not also appear as a row called
+          // `services`.
+          const rows = options
+            .filter((o) => o.path.length > 1)
+            .slice(0, limit - shown)
+            .map((o) => {
+              const p = o.path.join('.');
+              const name = o.path.slice(1).join('.');
+              const cell = `<span class="cell-name" data-id="opt:${esc(p)}">${esc(name)}</span>`;
+              const type = `<span class="mono dim">${esc(o.type)}</span>`;
+              // The value, when it has been read. Reading all 12,936
+              // would be far too slow, so the values are read on demand
+              // and cached — and a value that has not been read says so
+              // rather than showing a blank.
+              const value = state.optionValues[p];
+              const valueCell =
+                value === undefined
+                  ? '<span class="dim">—</span>'
+                  : `<span class="mono">${esc(truncate(value, 60))}</span>`;
+              if (!o.editable) {
+                return [
+                  cell,
+                  type,
+                  `<span class="dim">${esc(o.reason ?? 'not editable')}</span>`,
+                  valueCell,
+                  '<span></span>',
+                ];
+              }
+              return [
+                cell,
+                type,
+                '<span class="badge" data-tone="ok">editable</span>',
+                valueCell,
+                `<button class="cell-edit" data-edit="${esc(p)}" data-kind="${esc(
+                  o.kind ?? 'string',
+                )}">edit</button>`,
+              ];
+            });
+          shown += rows.length;
+
           html +=
-            `<p class="dim">${filtered.length - rows.length} more ` +
-            'options are not shown. Use the filter to find one.</p>';
+            `<div class="group-head"><span class="group-name">${esc(group)}</span>` +
+            `<span class="group-count">${options.length}</span></div>`;
+          if (rows.length > 0) {
+            html += table(
+              ['Option', 'Type', '', 'Value', ''],
+              rows,
+              undefined,
+              true,
+            );
+          }
+        }
+        if (filtered.length > shown) {
+          html +=
+            `<p class="dim">${filtered.length - shown} more ` +
+            'options are not shown. Use the filter, or the command bar, to ' +
+            'find one.</p>';
         }
       }
       // The count must say what is SHOWN, not what exists. A count that
@@ -2321,9 +2551,19 @@ async function boot(): Promise<void> {
   }
 
   try {
-    const [mods, pkgs] = await Promise.all([api.modules(), api.packages()]);
+    // The OPTIONS are loaded here, with the modules and the packages,
+    // because the Machine view needs all three: it counts them, and it
+    // lists the ones that can be written. Loading them at the END of the
+    // boot left the Machine view showing "0 options" for as long as it
+    // took to get there.
+    const [mods, pkgs, editable] = await Promise.all([
+      api.modules(),
+      api.packages(),
+      api.editableOptions(),
+    ]);
     state.modules = mods.graph;
     state.packages = pkgs.packages;
+    state.editableOptions = editable.options as never;
     state.lastOutcomeKind = mods.outcome.kind;
     state.moduleOutcome = mods.outcome;
     state.packageOutcome = pkgs.outcome;
@@ -2373,14 +2613,6 @@ async function boot(): Promise<void> {
     render();
   } catch {
     /* the views report their own absence */
-  }
-
-  try {
-    const editable = await api.editableOptions();
-    state.editableOptions = editable.options as never;
-    render();
-  } catch {
-    /* the view reports its own absence */
   }
 
   try {
@@ -2481,6 +2713,20 @@ document.addEventListener('click', (ev) => {
         : renderChains(outcome);
     render();
   })();
+});
+
+// The summary numbers are a way in: clicking one goes to the view that
+// has the detail.
+document.addEventListener('click', (ev) => {
+  const target = ev.target as HTMLElement;
+  const button = target.closest('[data-goto]');
+  if (!(button instanceof HTMLElement)) return;
+  const view = button.getAttribute('data-goto');
+  if (!view) return;
+  const tab = document.querySelector(
+    `.view-btn[data-view="${CSS.escape(view)}"]`,
+  );
+  if (tab instanceof HTMLElement) tab.click();
 });
 
 $('filter').addEventListener('input', (ev) => {

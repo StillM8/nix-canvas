@@ -9,6 +9,7 @@
   --bg: #0d1117;
   --bg-raised: #161b22;
   --bg-inset: #0a0e14;
+  --bg-hover: #1c2230;
   --border: #30363d;
   --border-strong: #484f58;
   --text: #e6edf3;
@@ -20,6 +21,33 @@
   --warn: #d29922;
   --danger: #f85149;
   --unknown: #8b949e;
+
+  /* The kinds of thing the inspector knows about. Each gets a hue, so a
+     graph can be read at a glance: the packages are green, the modules
+     are violet, the options are blue. The hue SUPPLEMENTS the label —
+     it never replaces it (report §7.2). */
+  --kind-host: #4493f8;
+  --kind-group: #a371f7;
+  --kind-item: #56d364;
+
+  /* A SPACING scale, so the rhythm is the same everywhere. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* A TYPE scale. Most of the UI is at the small end, because it is
+     dense data — but the headings have room to breathe. */
+  --t-micro: 10px;
+  --t-small: 11px;
+  --t-body: 13px;
+  --t-lead: 15px;
+  --t-title: 19px;
+
+  --radius: 8px;
+  --radius-sm: 5px;
 
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -41,9 +69,14 @@ body {
 
 body {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  /* Five rows: the top bar, the command bar, the toolbar, the main area
+     and the footer. The command bar was the fifth element in a four-row
+     grid, so it fell outside and left a gap. */
+  grid-template-rows: auto auto auto 1fr auto;
   grid-template-columns: 1fr;
   overflow: hidden;
+  font-size: var(--t-body);
+  line-height: 1.5;
 }
 
 /* ---------- top bar ---------- */
@@ -145,24 +178,26 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) var(--s4) var(--s3);
 }
 
 .search input {
   background: var(--bg-inset);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
-  padding: 5px 10px;
-  width: 280px;
+  font-size: var(--t-body);
+  padding: var(--s1) var(--s2);
+  width: 320px;
+  transition: border-color 120ms ease;
 }
 .search input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .toolbar-right {
@@ -177,6 +212,9 @@ body {
   color: var(--text-dim);
 }
 
+.toggle[hidden] {
+  display: none;
+}
 .toggle {
   display: flex;
   align-items: center;
@@ -229,6 +267,50 @@ main {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: 10px;
+}
+
+/* ---------- the summary strip ---------- */
+
+/* The numbers that say what the configuration contains. Each one is a
+   way in to the view that has the detail. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 92px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+.stat:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+.stat-value {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--t-title);
+  font-weight: 600;
+  line-height: 1.1;
+}
+.stat-label {
+  color: var(--text-faint);
+  font-size: var(--t-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 /* ---------- the why-depends chains ---------- */
@@ -285,16 +367,19 @@ main {
    thing exactly. */
 .command-bar {
   position: relative;
-  margin-bottom: 10px;
+  padding: var(--s3) var(--s4) 0;
 }
 .command-input {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 11px;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--bg-raised);
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 .command-input:focus-within {
   border-color: var(--accent);
@@ -312,7 +397,7 @@ main {
   background: transparent;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--t-body);
   outline: none;
 }
 .command-input input::placeholder {
@@ -322,9 +407,9 @@ main {
 /* The answer. It is one line, so it reads as a reply. */
 .command-result {
   min-height: 18px;
-  padding: 6px 4px 0;
+  padding: var(--s2) var(--s1) 0;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--t-small);
   line-height: 1.5;
 }
 .command-result[data-kind='unknown'] {
@@ -521,6 +606,22 @@ svg.minimap {
   stroke-width: 1;
   rx: 6;
 }
+
+/* The kind bar. The hue says what KIND of thing the node is, so a graph
+   with several kinds can be read at a glance. The label still says what
+   it is — the colour only supplements it (report §7.2). */
+.node-kind {
+  fill: var(--kind-item);
+}
+.node[data-kind='host'] .node-kind {
+  fill: var(--kind-host);
+}
+.node[data-kind='group'] .node-kind {
+  fill: var(--kind-group);
+}
+.node[data-kind='item'] .node-kind {
+  fill: var(--kind-item);
+}
 .node[data-kind='selected'] rect {
   stroke: var(--accent);
   stroke-width: 2;
@@ -594,24 +695,73 @@ svg.minimap {
 
 .table-wrap {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   overflow: auto;
   background: var(--bg-raised);
-  margin-top: 14px;
+  margin-top: var(--s3);
+}
+
+/* A grouped table sits under a group heading, so it has no border of its
+   own — the heading provides the separation. */
+.table-wrap.is-grouped {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin-top: 0;
 }
 
 table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13px;
+  font-size: var(--t-body);
 }
 
 th,
 td {
   text-align: left;
-  padding: 6px 12px;
+  padding: var(--s1) var(--s3);
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+}
+
+/* The rows are clickable, so they say so. */
+tbody tr {
+  transition: background 90ms ease;
+}
+tbody tr:hover {
+  background: var(--bg-hover);
+}
+.table-wrap.is-grouped tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+/* A GROUP HEADING: the subsystem, and how many options it holds.
+ *
+ * The count is what makes a group scannable — you can see that
+ * `services` has 900 options without reading a single row. */
+.group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: var(--s4) 0 var(--s1);
+  padding: 0 var(--s1);
+}
+.group-head:first-child {
+  margin-top: 0;
+}
+.group-name {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--t-lead);
+  font-weight: 600;
+}
+.group-count {
+  padding: 1px var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--t-micro);
 }
 
 th {

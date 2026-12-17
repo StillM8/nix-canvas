@@ -36,9 +36,13 @@ test('the layout wraps a tall column instead of making it taller', async () => {
 
   // And the wrapping must actually be implemented.
   assert.ok(
-    source.includes('subColumns'),
+    source.includes('subs'),
     'the layout must split a tall column into sub-columns',
   );
+
+  // The layout must also give each GROUP a column of its own, so two
+  // groups at the same depth do not sit on top of each other.
+  assert.ok(source.includes('groupX'), 'each group must have its own column');
 });
 
 test('the canvas is a viewport, not a scrolling page', async () => {
@@ -133,5 +137,55 @@ test('a drag saves the whole set of positions, not just the dragged node', async
   assert.ok(
     /for \(const n of this\.#options\.nodes\)/.test(source),
     'every node position must be included',
+  );
+});
+
+test('the layout gives every group its own column', async () => {
+  // Two groups at the same depth used to land in the same column and sit
+  // ON TOP OF EACH OTHER. The layout must place each group in a column
+  // of its own.
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const path = await import('node:path');
+
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const source = readFileSync(
+    path.resolve(here, '../../web/src/app.ts'),
+    'utf8',
+  );
+
+  // The group's own column, and its children's columns, must be
+  // different — so the group is the heading of its lane and the children
+  // are under it.
+  assert.ok(
+    source.includes('groupX.set(group.id, columnX())'),
+    'each group must take a column of its own',
+  );
+  assert.ok(
+    source.includes('column += 1'),
+    'the column must advance, so the groups do not share one',
+  );
+});
+
+test('the machine view is a summary, not everything', async () => {
+  // The Machine view shows a few examples per branch, with a count. A
+  // graph that shows everything is a graph nobody can read.
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const path = await import('node:path');
+
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const source = readFileSync(
+    path.resolve(here, '../../web/src/app.ts'),
+    'utf8',
+  );
+
+  assert.ok(
+    source.includes('items.slice(0, 4)'),
+    'the machine view must show only a few examples per branch',
+  );
+  assert.ok(
+    source.includes('summaryStrip'),
+    'the machine view must open with the numbers',
   );
 });

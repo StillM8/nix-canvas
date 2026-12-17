@@ -212,6 +212,21 @@ export class CanvasView {
       rect.setAttribute('height', String(node.height));
       g.appendChild(rect);
 
+      // A coloured bar down the left of the node, so the KIND of thing
+      // it is can be seen at a glance. The hue SUPPLEMENTS the label —
+      // it never replaces it (report §7.2).
+      const bar = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'rect',
+      );
+      bar.setAttribute('class', 'node-kind');
+      bar.setAttribute('x', String(node.x));
+      bar.setAttribute('y', String(node.y));
+      bar.setAttribute('width', '3');
+      bar.setAttribute('height', String(node.height));
+      bar.setAttribute('rx', '1.5');
+      g.appendChild(bar);
+
       const title = document.createElementNS(
         'http://www.w3.org/2000/svg',
         'text',
@@ -675,6 +690,11 @@ export class CanvasView {
     if (rect) {
       rect.setAttribute('x', String(node.x));
       rect.setAttribute('y', String(node.y));
+    }
+    const bar = el.querySelector('.node-kind');
+    if (bar) {
+      bar.setAttribute('x', String(node.x));
+      bar.setAttribute('y', String(node.y));
     }
     const texts = el.querySelectorAll('text');
     texts[0]?.setAttribute('x', String(node.x + 10));
